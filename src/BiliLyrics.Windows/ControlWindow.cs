@@ -21,7 +21,10 @@ internal sealed class ControlWindow : Window
     private readonly Button updateNotes = new() { Content = "查看更新说明", Visibility = Visibility.Collapsed };
     private readonly Button updateInstall = new() { Content = "下载并安装", Visibility = Visibility.Collapsed };
     private ReleaseUpdate? availableUpdate;
-    private readonly Preferences preferences = Preferences.Load();
+    private Preferences preferences = Preferences.Load();
+    private bool adjusting;
+    private readonly Button adjust = new() { Content = "调整歌词位置", Padding = new Thickness(12, 6, 12, 6) };
+    private readonly TextBlock settingsError = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox mode = new() { ItemsSource = new[] { "单行", "双行", "卡拉 OK" }, SelectedIndex = 1 };
     private readonly Slider offset = new() { Minimum = -2000, Maximum = 2000, TickFrequency = 10, IsSnapToTickEnabled = true };
     private readonly TextBlock offsetLabel = new();
@@ -41,17 +44,29 @@ internal sealed class ControlWindow : Window
         Width = 520;
         MinWidth = 410;
         SizeToContent = SizeToContent.Height;
+        MaxHeight = SystemParameters.WorkArea.Height;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(21, 26, 37));
         Foreground = Brushes.WhiteSmoke;
         FontFamily = new FontFamily("Microsoft YaHei UI");
 
+        overlay.ApplyBounds(preferences.Bounds);
+        overlay.ApplyStyle(preferences);
         mode.SelectedIndex = preferences.Mode;
         offset.Value = preferences.Offset;
 
         var tabs = new TabControl { Margin = new Thickness(24) };
         tabs.Items.Add(new TabItem { Header = "主页", Content = CreateHome() });
-        tabs.Items.Add(new TabItem { Header = "设置", Content = CreateSettings() });
+        tabs.Items.Add(new TabItem
+        {
+            Header = "设置",
+            Content = new ScrollViewer
+            {
+                Content = CreateSettings(),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 160)
+            }
+        });
         Content = tabs;
 
         tray = CreateTray();
@@ -61,6 +76,7 @@ internal sealed class ControlWindow : Window
                 return;
 
             args.Cancel = true;
+            FinishAdjustment();
             StopSample();
             Hide();
         };
@@ -68,11 +84,14 @@ internal sealed class ControlWindow : Window
         timer.Tick += (_, _) => RenderSample();
         StateChanged += (_, _) =>
         {
-            if (WindowState != WindowState.Minimized)
+            if (WindowState == WindowState.Minimized)
+                FinishAdjustment();
+            else
                 StopSample();
         };
         Closed += (_, _) =>
         {
+            FinishAdjustment();
             lifetime.Cancel();
             StopSample();
             overlay.Close();
@@ -133,7 +152,24 @@ internal sealed class ControlWindow : Window
             RenderSample();
             timer.Start();
         };
-        panel.Children.Add(preview);
+        var controls = new WrapPanel();
+        preview.Margin = new Thickness(0, 0, 8, 0);
+        controls.Children.Add(preview);
+        adjust.Click += (_, _) =>
+        {
+            if (adjusting)
+            {
+                FinishAdjustment();
+                return;
+            }
+
+            StopSample();
+            adjusting = true;
+            adjust.Content = "完成调整";
+            overlay.SetAdjusting(true);
+        };
+        controls.Children.Add(adjust);
+        panel.Children.Add(controls);
         panel.Children.Add(new TextBlock
         {
             Text = "从任务栏恢复窗口即可结束演示。",
@@ -221,11 +257,11 @@ internal sealed class ControlWindow : Window
         panel.Children.Add(mode);
         offsetLabel.Margin = new Thickness(0, 16, 0, 6);
         UpdateOffsetLabel();
-        mode.SelectionChanged += (_, _) => SavePreferences(panel);
+        mode.SelectionChanged += (_, _) => SavePreferences(preferences with { Mode = mode.SelectedIndex });
         offset.ValueChanged += (_, _) =>
         {
             UpdateOffsetLabel();
-            SavePreferences(panel);
+            SavePreferences(preferences with { Offset = (int)offset.Value });
         };
         panel.Children.Add(offsetLabel);
         panel.Children.Add(offset);
@@ -248,19 +284,103 @@ internal sealed class ControlWindow : Window
         panel.Children.Add(reset);
         panel.Children.Add(startup);
         panel.Children.Add(startupStatus);
+        panel.Children.Add(settingsError);
+        AddAppearanceSettings(panel);
         return panel;
     }
 
     private void UpdateOffsetLabel() =>
         offsetLabel.Text = $"歌词时间偏移：{offset.Value:+0;-0;0} 毫秒";
 
-    private void SavePreferences(StackPanel panel)
+    private void AddAppearanceSettings(StackPanel panel)
     {
-        const string error = "无法保存设置。当前更改仍会在本次运行期间生效。";
-        bool saved = new Preferences(mode.SelectedIndex, (int)offset.Value).TrySave();
-        if (!saved && !panel.Children.OfType<TextBlock>().Any(item => item.Text == error))
-            panel.Children.Add(new TextBlock { Text = error, TextWrapping = TextWrapping.Wrap });
+        var themes = new ComboBox
+        {
+            ItemsSource = new[] { "透明", "深夜", "暮紫" },
+            SelectedIndex = preferences.Theme
+        };
+        themes.SelectionChanged += (_, _) => SavePreferences(preferences with { Theme = themes.SelectedIndex });
+
+        var fontNames = Fonts.SystemFontFamilies.Select(font => font.Source)
+            .Append(preferences.Font).Distinct().Order().ToArray();
+        var fonts = new ComboBox { ItemsSource = fontNames, SelectedItem = preferences.Font };
+        fonts.SelectionChanged += (_, _) => SavePreferences(preferences with { Font = (string)fonts.SelectedItem });
+
+        var weights = new ComboBox
+        {
+            ItemsSource = new[] { "常规", "半粗", "粗体" },
+            SelectedIndex = preferences.Weight
+        };
+        weights.SelectionChanged += (_, _) => SavePreferences(preferences with { Weight = weights.SelectedIndex });
+
+        var size = new Slider { Minimum = 14, Maximum = 72, TickFrequency = 1, IsSnapToTickEnabled = true, Value = preferences.FontSize };
+        var sizeLabel = new TextBlock { Text = $"字号：{preferences.FontSize}" };
+        size.ValueChanged += (_, _) =>
+        {
+            sizeLabel.Text = $"字号：{(int)size.Value}";
+            SavePreferences(preferences with { FontSize = (int)size.Value });
+        };
+
+        AddSetting(panel, "悬浮窗主题", themes);
+        AddSetting(panel, "字体", fonts);
+        AddSetting(panel, "粗细", weights);
+        panel.Children.Add(sizeLabel);
+        panel.Children.Add(size);
+        panel.Children.Add(CreateColorButton("普通歌词颜色", false));
+        panel.Children.Add(CreateColorButton("卡拉 OK 高亮颜色", true));
     }
+
+    private Button CreateColorButton(string label, bool isHighlight)
+    {
+        var button = new Button { Margin = new Thickness(0, 8, 0, 0) };
+        string Value() => isHighlight ? preferences.Highlight : preferences.Foreground;
+        void UpdateLabel() => button.Content = $"{label}  {Value()}";
+
+        UpdateLabel();
+        button.Click += (_, _) =>
+        {
+            using var picker = new Forms.ColorDialog
+            {
+                FullOpen = true,
+                Color = System.Drawing.ColorTranslator.FromHtml(Value())
+            };
+            var owner = new System.Windows.Interop.WindowInteropHelper(this);
+            if (picker.ShowDialog(new DialogOwner(owner.Handle)) != Forms.DialogResult.OK)
+                return;
+
+            var color = $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}";
+            SavePreferences(isHighlight ? preferences with { Highlight = color } : preferences with { Foreground = color });
+            UpdateLabel();
+        };
+        return button;
+    }
+
+    private static void AddSetting(Panel panel, string name, Control control)
+    {
+        panel.Children.Add(new TextBlock { Text = name, Margin = new Thickness(0, 8, 0, 4) });
+        panel.Children.Add(control);
+    }
+
+    private void FinishAdjustment()
+    {
+        if (!adjusting)
+            return;
+
+        adjusting = false;
+        adjust.Content = "调整歌词位置";
+        overlay.ApplyBounds(overlay.Bounds);
+        overlay.SetAdjusting(false);
+        SavePreferences(preferences with { Bounds = overlay.Bounds });
+    }
+
+    private void SavePreferences(Preferences updated)
+    {
+        preferences = updated;
+        overlay.ApplyStyle(preferences);
+        settingsError.Text = preferences.TrySave() ? "" : "无法保存设置。当前更改仍会在本次运行期间生效。";
+    }
+
+    private sealed record DialogOwner(nint Handle) : Forms.IWin32Window;
 
     private void RenderSample()
     {

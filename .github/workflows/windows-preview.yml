@@ -31,8 +31,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           $appVersion = [xml](Get-Content src/BiliLyrics.Windows/BiliLyrics.Windows.csproj -Raw)
-          & $compiler "/DAppVersion=$($appVersion.Project.PropertyGroup.Version)" installer/BiliLyrics.iss
-          exit $LASTEXITCODE
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler missing: $compiler" }
+          $output = & $compiler "/DAppVersion=$($appVersion.Project.PropertyGroup.Version)" installer/BiliLyrics.iss 2>&1
+          $status = $LASTEXITCODE
+          $output | Write-Host
+          if ($status -ne 0) {
+            $failure = $output | Select-Object -Last 8
+            foreach ($line in $failure) { Write-Host "::error::$line" }
+          }
+          exit $status
       - name: Verify installation, startup, and uninstall
         shell: pwsh
         run: ./installer/check-installer.ps1
