@@ -73,6 +73,18 @@ jobs:
               $subtitleProbe = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili-subtitles $probePort `"$subtitleReport`"" -Wait -PassThru
               if ($subtitleProbe.ExitCode -ne 0) { throw "The subtitle probe exited with code $($subtitleProbe.ExitCode)." }
               Write-Host "::notice::BiliLyrics subtitle probe: $(Get-Content $subtitleReport -Raw)"
+              $observed = Get-Content $subtitleReport -Raw | ConvertFrom-Json
+              if (-not $observed.PlayerObserved) {
+                node tools/probe-bilibili-player.mjs $probePort --install-track-fixture
+                if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the controlled timed subtitle fixture.' }
+                $fixtureProbe = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili-subtitles $probePort `"$subtitleReport`"" -Wait -PassThru
+                if ($fixtureProbe.ExitCode -ne 0) { throw "The fixture probe exited with code $($fixtureProbe.ExitCode)." }
+                $fixture = Get-Content $subtitleReport -Raw | ConvertFrom-Json
+                if (-not $fixture.PlayerObserved -or -not $fixture.TimedSubtitlesObserved) {
+                  throw 'BiliLyrics did not read the controlled timed subtitle through the official renderer.'
+                }
+                Write-Host '::notice::Controlled timed subtitle passed through the BiliLyrics connection. This test uses synthesized media.'
+              }
               foreach ($target in $targets) {
                 $uri = [Uri]$target.url
                 Write-Host "::notice::Client target: type=$($target.type), scheme=$($uri.Scheme), host=$($uri.Host)"

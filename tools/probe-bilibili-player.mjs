@@ -41,6 +41,43 @@ async function evaluate(target, expression) {
   }
 }
 
+if (process.argv[3] === '--install-track-fixture') {
+  const target = (await pages())[0]
+  if (!target) throw new Error('The official test renderer is unavailable')
+  const installed = await evaluate(target, `(async () => {
+    // A one-second silent PCM stream creates a deterministic native media element.
+    const audio = new ArrayBuffer(8044)
+    const header = new DataView(audio)
+    for (const [offset, value] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
+      for (let i = 0; i < value.length; i++) header.setUint8(offset + i, value.charCodeAt(i))
+    }
+    for (const [offset, value] of [[4, 8036], [16, 16], [24, 8000], [28, 8000], [40, 8000]])
+      header.setUint32(offset, value, true)
+    for (const [offset, value] of [[20, 1], [22, 1], [32, 1], [34, 8]])
+      header.setUint16(offset, value, true)
+    new Uint8Array(audio, 44).fill(128)
+    const video = document.createElement('video')
+    video.preload = 'metadata'
+    video.muted = true
+    video.style.display = 'none'
+    document.body.prepend(video)
+    const track = video.addTextTrack('subtitles', 'BiliLyrics CI fixture', 'zh-CN')
+    track.addCue(new VTTCue(0, 1, '字幕线路检查'))
+    track.mode = 'showing'
+    return await new Promise(resolve => {
+      const timeout = setTimeout(() => resolve(false), 3000)
+      video.addEventListener('loadedmetadata', () => {
+        clearTimeout(timeout)
+        resolve(!!video.currentSrc && track.cues.length === 1)
+      }, { once: true })
+      video.src = URL.createObjectURL(new Blob([audio], { type: 'audio/wav' }))
+    })
+  })()`)
+  if (!installed) throw new Error('The timed track fixture did not load')
+  console.log('Controlled HTML media fixture with one timed subtitle installed')
+  process.exit(0)
+}
+
 const videoId = process.argv[3] ?? 'BV1GJ411x7h7'
 if (!/^BV[A-Za-z0-9]{10}$/.test(videoId)) throw new Error('Invalid public Bilibili video ID')
 
