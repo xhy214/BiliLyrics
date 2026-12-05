@@ -22,6 +22,8 @@ try {
     ['video URL', /bilipc:\/\/|bilibili\.com\/video\//g]
   ])
   const matches = new Map()
+  const routes = new Set()
+  const playerMembers = new Set()
   function walk(entries, prefix = '') {
     for (const [name, entry] of Object.entries(entries)) {
       const path = prefix + name
@@ -30,6 +32,12 @@ try {
       } else if (!entry.unpacked && entry.offset !== undefined &&
                  /\.(js|cjs|mjs|html)$/.test(name) && entry.size <= 32 * 1024 * 1024) {
         const source = read(8 + size + Number(entry.offset), entry.size).toString('utf8')
+        for (const match of source.matchAll(/bilipc:\/\/[a-zA-Z/_-]+/g))
+          routes.add(match[0])
+        if (path.endsWith('/core.js') || /\/player\.[\w]+\.js$/.test(path)) {
+          for (const match of source.matchAll(/\b(?:get|set|select|load|update|switch|show|hide|current|selected|active)\w*(?:Subtitle|TextTrack|Caption)\w*\b/gi))
+            playerMembers.add(match[0])
+        }
         for (const [label, pattern] of markers) {
           const count = Array.from(source.matchAll(pattern)).length
           if (!count) continue
@@ -40,6 +48,8 @@ try {
     }
   }
   walk(index.files)
+  console.log('Official protocol routes:', Array.from(routes).slice(0, 35).join(', '))
+  console.log('Player subtitle members:', Array.from(playerMembers).slice(0, 40).join(', '))
   for (const [label, entries] of matches) {
     const strongest = entries.sort((a, b) => b[1] - a[1]).slice(0, 4)
     console.log(`${label}: ${strongest.map(([path, count]) => `${path} (${count})`).join(', ')}`)

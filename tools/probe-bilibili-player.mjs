@@ -73,7 +73,17 @@ const openOfficialVideo = `(() => {
   return true
 })()`
 
-const initial = await pages()
+let initial = []
+for (let i = 0; i < 12; i++) {
+  initial = await pages()
+  let loaded = false
+  for (const page of initial) {
+    const state = await evaluate(page, inspect).catch(() => null)
+    if (state && (state.buttons || state.videoLinks.length || state.players.length)) loaded = true
+  }
+  if (loaded) break
+  await new Promise(resolve => setTimeout(resolve, 1500))
+}
 for (const page of initial)
   console.log('Initial player surface:', JSON.stringify(await evaluate(page, inspect)))
 let opened = false
