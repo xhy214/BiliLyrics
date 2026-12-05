@@ -78,17 +78,35 @@ if (process.argv[3] === '--install-track-fixture') {
   process.exit(0)
 }
 
-const videoId = process.argv[3] ?? 'BV1GJ411x7h7'
+let videoId = process.argv[3] ?? 'BV1GJ411x7h7'
 if (!/^BV[A-Za-z0-9]{10}$/.test(videoId)) throw new Error('Invalid public Bilibili video ID')
+let publicTitle = null
 
-try {
-  const metadata = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${videoId}`, {
+async function publicApi(path) {
+  const response = await fetch(`https://api.bilibili.com${path}`, {
     signal: AbortSignal.timeout(10000)
   })
-  const payload = await metadata.json().catch(() => null)
+  return { httpStatus: response.status, payload: await response.json().catch(() => null) }
+}
+
+try {
+  const { httpStatus, payload } = await publicApi(`/x/web-interface/view?bvid=${videoId}`)
   console.log('Official public video metadata:', JSON.stringify({
-    httpStatus: metadata.status, serviceCode: payload?.code, metadataAvailable: Boolean(payload?.data?.cid)
+    httpStatus, serviceCode: payload?.code, metadataAvailable: Boolean(payload?.data?.cid)
   }))
+  if (payload?.data?.cid) {
+    publicTitle = payload.data.title
+  } else if (!process.argv[3]) {
+    const popular = await publicApi('/x/web-interface/popular?pn=1&ps=10')
+    const candidate = popular.payload?.data?.list?.find(video => /^BV[A-Za-z0-9]{10}$/.test(video.bvid))
+    console.log('Official public video list:', JSON.stringify({
+      httpStatus: popular.httpStatus, serviceCode: popular.payload?.code, playableCandidate: Boolean(candidate)
+    }))
+    if (candidate) {
+      videoId = candidate.bvid
+      publicTitle = candidate.title
+    }
+  }
 } catch (error) {
   console.log('Official public video metadata request failed:', error.name, error.cause?.code ?? '')
 }
@@ -159,6 +177,7 @@ if (!opened) {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(videoId)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
       return true;
     })()`).catch(() => false)
     if (!searched) continue;
@@ -166,6 +185,16 @@ if (!opened) {
     await new Promise(resolve => setTimeout(resolve, 6000))
     for (const resultPage of await pages()) {
       if (await evaluate(resultPage, openOfficialVideo).catch(() => false)) {
+        opened = true
+        break
+      }
+      if (publicTitle && await evaluate(resultPage, `(() => {
+        const title = ${JSON.stringify(publicTitle)};
+        const card = Array.from(document.querySelectorAll('[title]')).find(el => el.getAttribute('title') === title);
+        if (!card) return false;
+        card.click();
+        return true;
+      })()`).catch(() => false)) {
         opened = true
         break
       }
