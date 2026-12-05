@@ -23,28 +23,38 @@ internal sealed class BilibiliSubtitleReader : IDisposable
         (() => {
           if (location.origin !== 'https://bilipc.bilibili.com') return null;
           const videos = [];
+          const playerWindow = location.pathname.endsWith('/player.html');
+          let resume;
+          if (playerWindow && typeof window.getPlayerResumeInfo === 'function') {
+            try { resume = window.getPlayerResumeInfo(); } catch {}
+          }
+          const clip = resume?.cid && (resume.bvid || resume.aid) ?
+            `${resume.bvid || resume.aid}:${resume.cid}` : '';
           const readVideoElements = (root, depth = 0) => {
-            for (const video of root.querySelectorAll('video'))
-              if (video.currentSrc) videos.push(video);
+            for (const media of root.querySelectorAll(playerWindow ? 'video, bwp-video' : 'video')) {
+              const source = media.currentSrc || media.src || clip;
+              if (source && Number.isFinite(media.currentTime)) videos.push({ media, source });
+            }
             if (depth >= 4) return;
             for (const frame of root.querySelectorAll('iframe'))
               if (frame.contentDocument) readVideoElements(frame.contentDocument, depth + 1);
-            if (videos.length === 0 && location.pathname.endsWith('/player.html')) {
+            if (videos.length === 0 && playerWindow) {
               for (const element of root.querySelectorAll('*'))
                 if (element.shadowRoot) readVideoElements(element.shadowRoot, depth + 1);
             }
           };
           readVideoElements(document);
-          const video = videos.find(video => !video.paused && !video.ended) ?? videos[0];
-          if (!video || !Number.isFinite(video.currentTime)) return { idle: true };
-          const tracks = Array.from(video.textTracks, (track, index) => ({
+          const active = videos.find(({ media }) => media.paused === false && !media.ended) ?? videos[0];
+          if (!active) return { idle: true };
+          const { media: video, source } = active;
+          const tracks = Array.from(video.textTracks || [], (track, index) => ({
             id: track.id || `${track.language}:${track.label}:${index}`,
             kind: track.kind, mode: track.mode, cues: track.cues
           })).filter(track => track.kind === 'captions' || track.kind === 'subtitles');
           return {
-            video: video.currentSrc,
+            video: source,
             position: video.currentTime,
-            status: video.paused || video.ended ? 'paused' :
+            status: video.paused !== false || video.ended ? 'paused' :
               video.seeking ? 'seeking' : video.readyState < 3 ? 'buffering' : 'playing',
             tracks: tracks.map(track => ({
               id: track.id, mode: track.mode,
@@ -153,13 +163,13 @@ internal sealed class BilibiliSubtitleReader : IDisposable
 
                     var status = state.GetProperty("status").GetString();
                     int score = (status is "playing" or "seeking" or "buffering" ? 2 : 0) +
-                                (target.IsPlayerWindow ? 1 : 0) + 1;
+                                (target.IsPlayerWindow ? 4 : 0) + 1;
                     if (score > bestScore)
                     {
                         best = (state, target);
                         bestScore = score;
                     }
-                    if (bestScore == 4)
+                    if (bestScore == 7)
                         break;
                 }
                 catch (Exception error) when (error is WebSocketException or IOException or JsonException or

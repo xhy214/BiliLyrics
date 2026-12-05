@@ -147,6 +147,9 @@ const inspect = `(() => ({
   })),
   selectedPlayers: window.selectedPlayers ? Object.keys(window.selectedPlayers).length : null,
   playerApi: window.BigPlayer ? Object.keys(window.BigPlayer).slice(0, 20) : [],
+  captionControls: Array.from(document.querySelectorAll('[class*="subtitle"]')).slice(0, 18).map(el => ({
+    class: el.className, attrs: el.getAttributeNames()
+  })),
   bridgeApi: window.biliBridgePc ? Object.keys(window.biliBridgePc).slice(0, 16) : [],
   route: location.pathname.replace(/BV[a-zA-Z0-9]+/g, '<video>'),
   buttons: Array.from(document.querySelectorAll('button')).length,
