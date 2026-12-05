@@ -81,6 +81,7 @@ if (process.argv[3] === '--install-track-fixture') {
 let videoId = process.argv[3] ?? 'BV1GJ411x7h7'
 if (!/^BV[A-Za-z0-9]{10}$/.test(videoId)) throw new Error('Invalid public Bilibili video ID')
 let publicTitle = null
+let publicVideo = null
 
 async function publicApi(path) {
   const response = await fetch(`https://api.bilibili.com${path}`, {
@@ -96,6 +97,7 @@ try {
   }))
   if (payload?.data?.cid) {
     publicTitle = payload.data.title
+    publicVideo = payload.data
   } else if (!process.argv[3]) {
     const popular = await publicApi('/x/web-interface/popular?pn=1&ps=10')
     const candidate = popular.payload?.data?.list?.find(video => /^BV[A-Za-z0-9]{10}$/.test(video.bvid))
@@ -105,6 +107,7 @@ try {
     if (candidate) {
       videoId = candidate.bvid
       publicTitle = candidate.title
+      publicVideo = candidate
     }
   }
 } catch (error) {
@@ -201,6 +204,21 @@ if (!opened) {
         break
       }
     }
+    break
+  }
+}
+if (!opened && publicVideo?.aid && publicVideo?.cid) {
+  for (const page of await pages()) {
+    if (!new URL(page.url).pathname.endsWith('index.html')) continue;
+    const clip = { bvid: videoId, aid: publicVideo.aid, cid: publicVideo.cid, page: 1 }
+    const result = await evaluate(page, `(async () => {
+      const bridge = window.biliBridgePc;
+      if (!bridge || typeof bridge.callNative !== 'function') return false;
+      await bridge.callNative('window/openPlayerWindow', ${JSON.stringify(clip)});
+      return true;
+    })()`).catch(() => false)
+    console.log('Official player window call accepted:', result)
+    opened = result;
     break
   }
 }
