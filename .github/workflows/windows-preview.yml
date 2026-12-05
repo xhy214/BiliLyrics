@@ -38,6 +38,11 @@ jobs:
           if ($setupResult.ExitCode -ne 0) {
             throw "Inno Setup installation failed with code $($setupResult.ExitCode)."
           }
+          $messages = Join-Path $toolDir 'Languages\ChineseSimplified.isl'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/6ef32198ef1f7b7b375cd4b6b90896c2a58eb4c2/Files/Languages/ChineseSimplified.isl' -OutFile $messages
+          if ((Get-FileHash $messages -Algorithm SHA256).Hash -ne 'E0B0B350E2245F3C5E65586DFE43D574F6E7F06F2261149ABA284954B3FC9A8D') {
+            throw 'Simplified Chinese translation checksum mismatch.'
+          }
           $compiler = Join-Path $toolDir 'ISCC.exe'
           $appVersion = [xml](Get-Content src/BiliLyrics.Windows/BiliLyrics.Windows.csproj -Raw)
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler missing: $compiler" }
