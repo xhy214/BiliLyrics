@@ -43,10 +43,10 @@ try {
         if (/render\/assets\/(?:index|player)\.[\w]+\.js$/.test(path)) {
           for (const match of source.matchAll(/["'](?:player|video|window|search)\/[a-zA-Z][a-zA-Z0-9_]+["']/g))
             navigation.add(match[0])
-          for (const match of source.matchAll(/["']window\/openPlayerWindow["']/g)) {
-            if (openPlayerSignatures.length < 4)
-              openPlayerSignatures.push(source.slice(Math.max(0, match.index - 55), match.index + 225))
-          }
+        }
+        for (const match of source.matchAll(/["']window\/openPlayerWindow["']/g)) {
+          if (openPlayerSignatures.length < 8)
+            openPlayerSignatures.push([path, source.slice(Math.max(0, match.index - 110), match.index + 300)])
         }
         for (const [label, pattern] of markers) {
           const count = Array.from(source.matchAll(pattern)).length
