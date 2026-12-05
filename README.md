@@ -2,7 +2,11 @@
 
 BiliLyrics 是面向 Bilibili 官方 Windows 客户端的桌面歌词应用。首版范围和验收标准见 [产品文档](产品文档.md)。
 
-## 启动 Windows 桌面预览
+## Windows 安装与启动
+
+在 [GitHub Actions 的 Windows installer](https://github.com/xhy214/BiliLyrics/actions/workflows/windows-preview.yml) 成功运行的构建中，下载 `BiliLyrics-Setup-win-x64` 构建产物，解压后运行安装程序。安装向导支持选择目录，完成后可启动主窗口。安装默认开启登录自启动，应用设置页可关闭。更新检查读取 GitHub Releases 的正式版本，用户确认后才下载并校验安装包。
+
+### 从源码启动
 
 在 Windows 安装 .NET 10 SDK，并在仓库根目录运行：
 
@@ -18,7 +22,7 @@ dotnet run --project src/BiliLyrics.Windows --configuration Release
 
 首版实机验证目标为 Bilibili 官方 Windows 客户端 1.21.0。需要在 Windows 10/11 上确认播放状态、播放位置和当前轨道，并用 CC 和 AI 字幕样例验证关闭画面字幕后的读取行为。
 
-暂时隐藏缺少整句时间轴的字幕。取得真实样例后再判断能否可靠同步。已提供含主页、设置页和歌词悬浮窗的 Windows 桌面预览。自启动、标准安装包和更新检查仍待实现。
+暂时隐藏缺少整句时间轴的字幕。取得真实样例后再判断能否可靠同步。已提供含主页、设置页和歌词悬浮窗的 Windows 桌面预览。安装、自启动和更新检查已实现。真实客户端联动仍待验证。
 
 ## 验证同步核心
 

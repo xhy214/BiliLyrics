@@ -1,4 +1,4 @@
-name: Windows preview
+name: Windows installer
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -19,31 +19,25 @@ jobs:
           dotnet-version: 10.0.x
       - name: Check subtitle synchronization
         run: dotnet run --project tests/BiliLyrics.Core.Checks --configuration Release
-      - name: Build Windows x64 preview
+      - name: Build Windows x64 app
         run: dotnet publish src/BiliLyrics.Windows --configuration Release --runtime win-x64 --self-contained --output preview
-      - name: Verify main window starts
+      - name: Build standard Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $app = Start-Process -FilePath (Resolve-Path preview/BiliLyrics.exe) -PassThru
-          try {
-            for ($attempt = 0; $attempt -lt 40; $attempt++) {
-              $app.Refresh()
-              if ($app.HasExited) {
-                throw "BiliLyrics exited during startup with code $($app.ExitCode)."
-              }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'BiliLyrics') {
-                Write-Host 'The BiliLyrics main window opened.'
-                return
-              }
-              Start-Sleep -Milliseconds 500
-            }
-            throw 'The BiliLyrics main window did not open within 20 seconds.'
-          } finally {
-            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          $appVersion = [xml](Get-Content src/BiliLyrics.Windows/BiliLyrics.Windows.csproj -Raw)
+          & $compiler "/DAppVersion=$($appVersion.Project.PropertyGroup.Version)" installer/BiliLyrics.iss
+          exit $LASTEXITCODE
+      - name: Verify installation, startup, and uninstall
+        shell: pwsh
+        run: ./installer/check-installer.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: BiliLyrics-win-x64-preview
-          path: preview/
+          name: BiliLyrics-Setup-win-x64
+          path: setup-output/BiliLyrics-Setup-win-x64.exe
           if-no-files-found: error

@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Windows;
 
 namespace BiliLyrics.Windows;
@@ -5,9 +6,34 @@ namespace BiliLyrics.Windows;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
-        var app = new Application();
-        app.Run(new ControlWindow());
+        bool autostart = args.Contains("--autostart", StringComparer.Ordinal);
+        using var showWindow = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BiliLyrics.ShowWindow");
+        using var instance = new Mutex(initiallyOwned: true, @"Local\BiliLyrics.Instance", out bool firstInstance);
+        if (!firstInstance)
+        {
+            if (!autostart)
+                showWindow.Set();
+            return;
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var controls = new ControlWindow();
+        app.MainWindow = controls;
+        if (!autostart)
+            controls.Show();
+
+        var listener = ThreadPool.RegisterWaitForSingleObject(showWindow,
+            (_, _) => app.Dispatcher.BeginInvoke(controls.ShowControls), null, Timeout.Infinite, executeOnlyOnce: false);
+        try
+        {
+            app.Run();
+        }
+        finally
+        {
+            listener.Unregister(null);
+            instance.ReleaseMutex();
+        }
     }
 }
