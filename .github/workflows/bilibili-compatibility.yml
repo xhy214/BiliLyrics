@@ -48,7 +48,7 @@ jobs:
               throw "No Bilibili executable found through its bilipc registration or install roots. Installer output: $installedPaths."
             }
             Write-Host "Installed client file version: $($client.VersionInfo.FileVersion)"
-            Start-Process $client.FullName
+            $started = Start-Process $client.FullName -PassThru
             for ($attempt = 0; $attempt -lt 20; $attempt++) {
               if (Get-Process ([IO.Path]::GetFileNameWithoutExtension($client.Name)) -ErrorAction SilentlyContinue) { break }
               Start-Sleep -Seconds 1
@@ -62,7 +62,11 @@ jobs:
             Add-Content $env:GITHUB_STEP_SUMMARY $probe
             Add-Content $env:GITHUB_STEP_SUMMARY '~~~'
             if (-not ($probe | ConvertFrom-Json).ClientDetected) {
-              throw 'The probe did not detect a running Bilibili client.'
+              $started.Refresh()
+              $state = if ($started.HasExited) { "exit code $($started.ExitCode)" } else { 'still running' }
+              $folder = [Regex]::Escape($client.DirectoryName)
+              $running = @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -Match "^$folder" | Select-Object -ExpandProperty Name -Unique)
+              throw "The probe did not detect Bilibili. Registered executable: $($client.Name), $state. Processes from its install directory: $($running -join ', ')."
             }
           } catch {
             $message = $_.Exception.Message.Replace('%', '%25').Replace([string][char]13, '%0D').Replace([string][char]10, '%0A')
