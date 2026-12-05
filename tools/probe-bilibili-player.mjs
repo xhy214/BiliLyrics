@@ -117,6 +117,8 @@ const inspect = `(() => ({
     type: i.type, placeholder: i.placeholder, label: i.getAttribute('aria-label')
   })),
   selectedPlayers: window.selectedPlayers ? Object.keys(window.selectedPlayers).length : null,
+  playerApi: window.BigPlayer ? Object.keys(window.BigPlayer).slice(0, 20) : [],
+  bridgeApi: window.biliBridgePc ? Object.keys(window.biliBridgePc).slice(0, 16) : [],
   route: location.pathname.replace(/BV[a-zA-Z0-9]+/g, '<video>'),
   buttons: Array.from(document.querySelectorAll('button')).length,
   videoLinks: Array.from(document.querySelectorAll('a')).filter(a =>

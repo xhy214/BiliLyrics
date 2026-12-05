@@ -24,6 +24,7 @@ try {
   const matches = new Map()
   const routes = new Set()
   const playerMembers = new Set()
+  const navigation = new Set()
   function walk(entries, prefix = '') {
     for (const [name, entry] of Object.entries(entries)) {
       const path = prefix + name
@@ -38,6 +39,10 @@ try {
           for (const match of source.matchAll(/\b(?:get|set|select|load|update|switch|show|hide|current|selected|active)\w*(?:Subtitle|TextTrack|Caption)\w*\b/gi))
             playerMembers.add(match[0])
         }
+        if (/render\/assets\/(?:index|player)\.[\w]+\.js$/.test(path)) {
+          for (const match of source.matchAll(/["'](?:player|video|window|search)\/[a-zA-Z][a-zA-Z0-9_]+["']/g))
+            navigation.add(match[0])
+        }
         for (const [label, pattern] of markers) {
           const count = Array.from(source.matchAll(pattern)).length
           if (!count) continue
@@ -49,6 +54,7 @@ try {
   }
   walk(index.files)
   console.log('Official protocol routes:', Array.from(routes).slice(0, 35).join(', '))
+  console.log('Navigation calls:', Array.from(navigation).filter(name => /open|play|video|search/i.test(name)).slice(0, 45).join(', '))
   console.log('Player subtitle members:', Array.from(playerMembers).slice(0, 40).join(', '))
   for (const [label, entries] of matches) {
     const strongest = entries.sort((a, b) => b[1] - a[1]).slice(0, 4)
