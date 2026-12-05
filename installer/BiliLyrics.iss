@@ -30,7 +30,6 @@ Source: "..\preview\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{autoprograms}\BiliLyrics"; Filename: "{app}\BiliLyrics.exe"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BiliLyrics"; ValueData: """{app}\BiliLyrics.exe"" --autostart"; Flags: uninsdeletevalue; Check: ShouldRegisterAutostart
 Root: HKCU; Subkey: "Software\BiliLyrics"; ValueType: none; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\BiliLyrics"; ValueType: dword; ValueName: "Installed"; ValueData: "1"; Flags: uninsdeletevalue
 
@@ -38,8 +37,35 @@ Root: HKCU; Subkey: "Software\BiliLyrics"; ValueType: dword; ValueName: "Install
 Filename: "{app}\BiliLyrics.exe"; Flags: nowait skipifsilent; Description: "启动 BiliLyrics"
 
 [Code]
-function ShouldRegisterAutostart: Boolean;
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  AppKey = 'Software\BiliLyrics';
+
+var
+  RegisterAutostart: Boolean;
+
+function InitializeSetup: Boolean;
 begin
-  Result := not RegValueExists(HKCU, 'Software\BiliLyrics', 'Installed') or
-    RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BiliLyrics');
+  RegisterAutostart := not RegValueExists(HKCU, AppKey, 'Installed') or
+    RegValueExists(HKCU, RunKey, 'BiliLyrics');
+  Result := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and RegisterAutostart then
+  begin
+    if not RegWriteStringValue(HKCU, RunKey, 'BiliLyrics', ExpandConstant('"{app}\BiliLyrics.exe" --autostart')) then
+      RaiseException('无法登记 BiliLyrics 的自启动项。');
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Registered: String;
+begin
+  if (CurUninstallStep = usUninstall) and
+      RegQueryStringValue(HKCU, RunKey, 'BiliLyrics', Registered) and
+      (CompareText(Registered, ExpandConstant('"{app}\BiliLyrics.exe" --autostart')) = 0) then
+    RegDeleteValue(HKCU, RunKey, 'BiliLyrics');
 end;

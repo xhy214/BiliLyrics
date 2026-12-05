@@ -29,8 +29,8 @@ function Wait-ForMainWindow($app) {
 }
 
 Invoke-Installer
-if ((Get-ItemPropertyValue $runKey BiliLyrics) -ne "`"$exe`" --autostart") {
-    throw 'First install did not enable silent startup.'
+if ((Get-ItemProperty $runKey).BiliLyrics -ne "`"$exe`" --autostart") {
+    throw "First install did not enable silent startup. Registry value: '$((Get-ItemProperty $runKey).BiliLyrics)'."
 }
 
 $app = Start-Process $exe -PassThru
@@ -66,7 +66,7 @@ try {
 
 Remove-ItemProperty $runKey BiliLyrics
 Invoke-Installer
-if (Get-ItemPropertyValue $runKey BiliLyrics -ErrorAction SilentlyContinue) {
+if ((Get-ItemProperty $runKey).BiliLyrics) {
     throw 'An upgrade re-enabled disabled autostart.'
 }
 
