@@ -17,6 +17,9 @@ internal sealed class ControlWindow : Window
     private readonly Forms.NotifyIcon tray;
     private bool exiting;
     private readonly CancellationTokenSource lifetime = new();
+    private readonly BilibiliPlaybackMonitor bilibili = new();
+    private readonly DispatcherTimer clientTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly TextBlock clientStatus = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock updateStatus = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button updateNotes = new() { Content = "查看更新说明", Visibility = Visibility.Collapsed };
     private readonly Button updateInstall = new() { Content = "下载并安装", Visibility = Visibility.Collapsed };
@@ -80,7 +83,12 @@ internal sealed class ControlWindow : Window
             StopSample();
             Hide();
         };
-        _ = CheckUpdatesAsync();
+        clientTimer.Tick += async (_, _) => await RefreshClientStatusAsync();
+        Dispatcher.BeginInvoke(() =>
+        {
+            _ = CheckUpdatesAsync();
+            _ = RefreshClientStatusAsync();
+        });
         timer.Tick += (_, _) => RenderSample();
         StateChanged += (_, _) =>
         {
@@ -92,6 +100,7 @@ internal sealed class ControlWindow : Window
         Closed += (_, _) =>
         {
             FinishAdjustment();
+            clientTimer.Stop();
             lifetime.Cancel();
             StopSample();
             overlay.Close();
@@ -132,9 +141,10 @@ internal sealed class ControlWindow : Window
     {
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock { Text = "BiliLyrics", FontSize = 26, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(clientStatus);
         panel.Children.Add(new TextBlock
         {
-            Text = "Bilibili 官方客户端接入待验证。当前可用内置样例查看桌面歌词效果。",
+            Text = "可用内置样例查看桌面歌词。真实字幕接入待验证。",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 10, 0, 20)
         });
@@ -184,6 +194,29 @@ internal sealed class ControlWindow : Window
         panel.Children.Add(updateStatus);
         panel.Children.Add(updateActions);
         return panel;
+    }
+
+    private async Task RefreshClientStatusAsync()
+    {
+        clientTimer.Stop();
+        try
+        {
+            var state = await bilibili.ReadAsync();
+            clientStatus.Text = state switch
+            {
+                null => "正在等待 B 站客户端启动。",
+                { Status: PlaybackStatus.Playing, InForeground: true } => "B 站正在前台播放，正在等待字幕接入。",
+                { Status: PlaybackStatus.Playing } => "检测到 B 站后台播放，正在等待字幕接入。",
+                { Status: PlaybackStatus.Paused } => "B 站播放已暂停。",
+                { Status: PlaybackStatus.Stopped } => "正在等待 B 站播放。",
+                _ => "检测到 B 站客户端，暂时无法读取播放状态。"
+            };
+        }
+        finally
+        {
+            if (!lifetime.IsCancellationRequested)
+                clientTimer.Start();
+        }
     }
 
     private async Task CheckUpdatesAsync()
