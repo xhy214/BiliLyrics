@@ -27,6 +27,7 @@ try {
   const navigation = new Set()
   const openPlayerSignatures = []
   const nativeCaptions = new Map()
+  const subtitleStore = new Map()
   function walk(entries, prefix = '') {
     for (const [name, entry] of Object.entries(entries)) {
       const path = prefix + name
@@ -42,9 +43,24 @@ try {
             if (position >= 0) nativeCaptions.set(token, source.slice(Math.max(0, position - 90), position + 180))
           }
         }
+        if (path.endsWith('/core.js') || path.includes('/player.')) {
+          const needles = {
+            selected: /get currentSubtitle\(/,
+            body: /\.body\.map|\.body\.forEach/,
+            store: /this\.subtitleStore\s*=/,
+            cues: /this\.subtitleLanguageMap\s*=/,
+            media: /bwp-video/
+          }
+          for (const [key, regex] of Object.entries(needles)) {
+            const position = source.search(regex)
+            if (position >= 0 && !subtitleStore.has(key))
+              subtitleStore.set(key, source.slice(Math.max(0, position - 100), position + 480))
+          }
+        }
         if (path === 'render/assets/index.2868c994.js') {
-          const position = source.indexOf('b=async')
-          if (position >= 0) console.log('Share resolver:', JSON.stringify(source.slice(position, position + 1800)))
+          const launch = source.lastIndexOf('"window/openPlayerWindow"')
+          const position = source.lastIndexOf('b=async', launch)
+          if (position >= 0) console.log('Share resolver:', JSON.stringify(source.slice(position, Math.min(launch, position + 2600))))
         }
         for (const match of source.matchAll(/bilipc:\/\/[a-zA-Z/_-]+/g))
           routes.add(match[0])
@@ -70,6 +86,8 @@ try {
     }
   }
   walk(index.files)
+  for (const [name, context] of subtitleStore)
+    console.log('Subtitle store:', name, JSON.stringify(context))
   for (const [name, context] of nativeCaptions)
     console.log('Caption interface:', name, JSON.stringify(context))
   console.log('Official protocol routes:', Array.from(routes).slice(0, 35).join(', '))
