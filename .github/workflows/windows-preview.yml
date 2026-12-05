@@ -1,0 +1,49 @@
+name: Windows preview
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check subtitle synchronization
+        run: dotnet run --project tests/BiliLyrics.Core.Checks --configuration Release
+      - name: Build Windows x64 preview
+        run: dotnet publish src/BiliLyrics.Windows --configuration Release --runtime win-x64 --self-contained --output preview
+      - name: Verify main window starts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Start-Process -FilePath (Resolve-Path preview/BiliLyrics.exe) -PassThru
+          try {
+            for ($attempt = 0; $attempt -lt 40; $attempt++) {
+              $app.Refresh()
+              if ($app.HasExited) {
+                throw "BiliLyrics exited during startup with code $($app.ExitCode)."
+              }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'BiliLyrics') {
+                Write-Host 'The BiliLyrics main window opened.'
+                return
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            throw 'The BiliLyrics main window did not open within 20 seconds.'
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BiliLyrics-win-x64-preview
+          path: preview/
+          if-no-files-found: error
