@@ -48,10 +48,32 @@ jobs:
               throw "No Bilibili executable found through its bilipc registration or install roots. Installer output: $installedPaths."
             }
             Write-Host "Installed client file version: $($client.VersionInfo.FileVersion)"
-            $started = Start-Process $client.FullName -PassThru
+            $archives = @(Get-ChildItem $client.DirectoryName -Filter '*.asar' -Recurse -File)
+            foreach ($archive in $archives | Select-Object -First 3) {
+              Write-Host "::notice::Packaged archive $($archive.Name)"
+              node tools/inspect-bilibili-package.mjs $archive.FullName | ForEach-Object { Write-Host "::notice::$_" }
+            }
+            $probePort = 19452
+            $started = Start-Process $client.FullName -ArgumentList "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$probePort" -PassThru
             for ($attempt = 0; $attempt -lt 20; $attempt++) {
               if (Get-Process ([IO.Path]::GetFileNameWithoutExtension($client.Name)) -ErrorAction SilentlyContinue) { break }
               Start-Sleep -Seconds 1
+            }
+            $targets = $null
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              try {
+                $targets = Invoke-RestMethod "http://127.0.0.1:$probePort/json/list" -TimeoutSec 2
+                if ($targets) { break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if ($targets) {
+              foreach ($target in $targets) {
+                $uri = [Uri]$target.url
+                Write-Host "::notice::Client target: type=$($target.type), scheme=$($uri.Scheme), host=$($uri.Host)"
+              }
+            } else {
+              Write-Host '::notice::Official client did not expose a loopback DevTools target.'
             }
             $report = Join-Path $env:RUNNER_TEMP 'BilibiliPlaybackProbe.json'
             $app = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili `"$report`"" -Wait -PassThru
