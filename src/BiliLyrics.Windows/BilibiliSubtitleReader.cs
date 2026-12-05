@@ -169,7 +169,11 @@ internal sealed class BilibiliSubtitleReader : IDisposable
 
                     Connection = SubtitleConnection.Player;
                     if (state.TryGetProperty("idle", out _))
+                    {
+                        if (target.IsPlayerWindow)
+                            break;
                         continue;
+                    }
 
                     var status = state.GetProperty("status").GetString();
                     int score = (status is "playing" or "seeking" or "buffering" ? 2 : 0) +
