@@ -42,9 +42,12 @@ async function evaluate(target, expression) {
 }
 
 if (process.argv[3] === '--install-track-fixture') {
-  const target = (await pages())[0]
+  const targets = await pages()
+  const playerWindow = targets.find(target => new URL(target.url).pathname === '/player.html')
+  const target = playerWindow ?? targets[0]
   if (!target) throw new Error('The official test renderer is unavailable')
-  const installed = await evaluate(target, `(async () => {
+
+  const addFixture = (page, withCaptions) => evaluate(page, `(async () => {
     // A one-second silent PCM stream creates a deterministic native media element.
     const audio = new ArrayBuffer(8044)
     const header = new DataView(audio)
@@ -61,19 +64,25 @@ if (process.argv[3] === '--install-track-fixture') {
     video.muted = true
     video.style.display = 'none'
     document.body.prepend(video)
-    const track = video.addTextTrack('subtitles', 'BiliLyrics CI fixture', 'zh-CN')
-    track.addCue(new VTTCue(0, 1, '字幕线路检查'))
-    track.mode = 'showing'
+    let track = null
+    if (${withCaptions}) {
+      track = video.addTextTrack('subtitles', 'BiliLyrics CI fixture', 'zh-CN')
+      track.addCue(new VTTCue(0, 1, '字幕线路检查'))
+      track.mode = 'showing'
+    }
     return await new Promise(resolve => {
       const timeout = setTimeout(() => resolve(false), 3000)
       video.addEventListener('loadedmetadata', () => {
         clearTimeout(timeout)
-        resolve(!!video.currentSrc && track.cues.length === 1)
+        resolve(!!video.currentSrc && (!track || track.cues.length === 1))
       }, { once: true })
       video.src = URL.createObjectURL(new Blob([audio], { type: 'audio/wav' }))
     })
   })()`)
-  if (!installed) throw new Error('The timed track fixture did not load')
+  const competingPage = targets.find(page => page.id !== target.id && new URL(page.url).pathname === '/index.html')
+  if (competingPage && !(await addFixture(competingPage, false)))
+    throw new Error('The competing media fixture did not load')
+  if (!(await addFixture(target, true))) throw new Error('The timed track fixture did not load')
   console.log('Controlled HTML media fixture with one timed subtitle installed')
   process.exit(0)
 }
@@ -179,7 +188,7 @@ if (!opened) {
         input.type === 'search' || /搜索|search/i.test(input.placeholder + (input.getAttribute('aria-label') || '')));
       if (!input) return false;
       input.focus();
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(videoId)});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(publicTitle || videoId)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));

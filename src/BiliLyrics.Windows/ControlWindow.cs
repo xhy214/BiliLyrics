@@ -17,7 +17,6 @@ internal sealed class ControlWindow : Window
     private readonly Forms.NotifyIcon tray;
     private bool exiting;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly BilibiliPlaybackMonitor bilibili = new();
     private readonly BilibiliSubtitleReader subtitles = new();
     private readonly Button connect = new() { Content = "启动 B 站并连接字幕", Padding = new Thickness(12, 6, 12, 6) };
     private readonly TextBlock connectionHint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -168,7 +167,7 @@ internal sealed class ControlWindow : Window
         };
         var controls = new WrapPanel();
         connect.Margin = new Thickness(0, 0, 8, 0);
-        connect.Click += async (_, _) => await ConnectSubtitlesAsync();
+        connect.Click += (_, _) => ConnectSubtitles();
         controls.Children.Add(connect);
         preview.Margin = new Thickness(0, 0, 8, 0);
         controls.Children.Add(preview);
@@ -204,12 +203,12 @@ internal sealed class ControlWindow : Window
         return panel;
     }
 
-    private async Task ConnectSubtitlesAsync()
+    private void ConnectSubtitles()
     {
         connect.IsEnabled = false;
         try
         {
-            if (await bilibili.ReadAsync() is not null)
+            if (BilibiliPlaybackMonitor.DetectWindows().Found)
             {
                 connectionHint.Text = "请先退出正在运行的 B 站客户端（包括系统托盘中的实例），再点击连接。";
                 return;
@@ -236,24 +235,24 @@ internal sealed class ControlWindow : Window
         clientTimer.Stop();
         try
         {
-            var state = await bilibili.ReadAsync();
-            var snapshot = state is null || !subtitles.Enabled ? null :
-                await subtitles.ReadAsync(state.InForeground, lifetime.Token);
+            var (found, foreground) = BilibiliPlaybackMonitor.DetectWindows();
+            var snapshot = subtitles.Enabled ? await subtitles.ReadAsync(foreground, lifetime.Token) : null;
             if (lifetime.IsCancellationRequested)
                 return;
 
             if (!clock.IsRunning && !adjusting)
                 RenderLyrics(snapshot, IsVisible && WindowState != WindowState.Minimized);
 
-            clientStatus.Text = (state, snapshot) switch
+            clientStatus.Text = snapshot switch
             {
-                (null, _) => "正在等待 B 站客户端启动。",
-                (_, { Timeline.HasCues: true, ClientInForeground: true }) => "字幕已连接。把 B 站切到后台即可显示歌词。",
-                (_, { Timeline.HasCues: true, Status: PlaybackStatus.Playing }) => "已读取当前视频的字幕。",
-                (_, { Status: PlaybackStatus.Paused }) => "B 站播放已暂停。",
-                (_, { Timeline.HasCues: false } or { Timeline: null }) => "当前视频没有可读取的官方字幕。",
-                ({ Status: PlaybackStatus.Playing }, null) when subtitles.Enabled => "检测到播放，暂时无法读取当前视频字幕。",
-                (_, null) when subtitles.Enabled => "正在等待 B 站播放或字幕连接。",
+                { Timeline.HasCues: true, ClientInForeground: true } => "字幕已连接。把 B 站切到后台并关闭此窗口即可显示歌词。",
+                { Status: PlaybackStatus.Paused } => "B 站播放已暂停。",
+                { Timeline.HasCues: true } => "已读取当前视频的字幕。",
+                { SubtitleTrackId: not null } => "已找到字幕轨道，暂时读不到带时间轴的字幕。",
+                { SubtitleTrackId: null } => "已连接播放器，但未找到当前选用的字幕轨道。",
+                null when subtitles.Connection == SubtitleConnection.Player => "字幕连接已建立，正在等待视频开始播放。",
+                null when subtitles.Enabled && found => "B 站已启动，本机字幕连接尚未建立。",
+                null when !found => "正在等待 B 站客户端启动。",
                 _ => "已检测到 B 站。通过本窗口启动 B 站以连接字幕。"
             };
         }

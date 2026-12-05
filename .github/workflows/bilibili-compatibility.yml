@@ -2,6 +2,11 @@ name: Bilibili 1.21.0 compatibility probe
 
 on:
   workflow_dispatch:
+    inputs:
+      video_id:
+        description: Public Bilibili BV identifier to reproduce
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -18,6 +23,8 @@ jobs:
       - name: Build the BiliLyrics client probe
         run: dotnet publish src/BiliLyrics.Windows -c Release -r win-x64 --self-contained -o preview
       - name: Install and detect the official Bilibili client
+        env:
+          TEST_BVID: ${{ inputs.video_id }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -68,7 +75,9 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if ($targets) {
-              $results = node tools/probe-bilibili-player.mjs $probePort
+              $probeArgs = @('tools/probe-bilibili-player.mjs', $probePort)
+              if ($env:TEST_BVID) { $probeArgs += $env:TEST_BVID }
+              $results = & node @probeArgs
               if ($LASTEXITCODE -ne 0) { throw 'The official client playback probe could not execute.' }
               foreach ($line in $results) {
                 if ($line -match '^(Official public video|Official video link opened|Official player window call|Player surface:)') {

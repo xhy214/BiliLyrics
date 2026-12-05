@@ -17,25 +17,7 @@ internal sealed class BilibiliPlaybackMonitor
     public async Task<ClientPlayback?> ReadAsync()
     {
         string? registered = RegisteredExecutable();
-        string[] names = registered is null ? ["bilibili", "哔哩哔哩"] :
-            [Path.GetFileNameWithoutExtension(registered), "bilibili", "哔哩哔哩"];
-        GetWindowThreadProcessId(GetForegroundWindow(), out uint foreground);
-        bool found = false;
-        bool inForeground = false;
-        foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            foreach (var process in Process.GetProcessesByName(name))
-            {
-                using (process)
-                {
-                    if (!IsClientProcess(process, registered))
-                        continue;
-
-                    found = true;
-                    inForeground |= process.Id == foreground;
-                }
-            }
-        }
+        var (found, inForeground) = DetectWindows(registered);
         if (!found)
             return null;
 
@@ -61,6 +43,32 @@ internal sealed class BilibiliPlaybackMonitor
             sessions = null;
             return new(inForeground, null, null);
         }
+    }
+
+    internal static (bool Found, bool InForeground) DetectWindows() => DetectWindows(RegisteredExecutable());
+
+    private static (bool Found, bool InForeground) DetectWindows(string? registered)
+    {
+        string[] names = registered is null ? ["bilibili", "哔哩哔哩"] :
+            [Path.GetFileNameWithoutExtension(registered), "bilibili", "哔哩哔哩"];
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint foreground);
+        bool found = false;
+        bool inForeground = false;
+        foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    if (!IsClientProcess(process, registered))
+                        continue;
+
+                    found = true;
+                    inForeground |= process.Id == foreground;
+                }
+            }
+        }
+        return (found, inForeground);
     }
 
     internal static string? RegisteredExecutable()

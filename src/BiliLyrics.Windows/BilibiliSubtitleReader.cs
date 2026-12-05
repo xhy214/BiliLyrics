@@ -10,15 +10,33 @@ using BiliLyrics.Core;
 
 namespace BiliLyrics.Windows;
 
+internal enum SubtitleConnection
+{
+    Disconnected,
+    Player
+}
+
 internal sealed class BilibiliSubtitleReader : IDisposable
 {
     // Read media state without changing track modes or player settings.
     private const string ReadPlayer = """
         (() => {
           if (location.origin !== 'https://bilipc.bilibili.com') return null;
-          const videos = Array.from(document.querySelectorAll('video')).filter(video => video.currentSrc);
+          const videos = [];
+          const readVideoElements = (root, depth = 0) => {
+            for (const video of root.querySelectorAll('video'))
+              if (video.currentSrc) videos.push(video);
+            if (depth >= 4) return;
+            for (const frame of root.querySelectorAll('iframe'))
+              if (frame.contentDocument) readVideoElements(frame.contentDocument, depth + 1);
+            if (videos.length === 0 && location.pathname.endsWith('/player.html')) {
+              for (const element of root.querySelectorAll('*'))
+                if (element.shadowRoot) readVideoElements(element.shadowRoot, depth + 1);
+            }
+          };
+          readVideoElements(document);
           const video = videos.find(video => !video.paused && !video.ended) ?? videos[0];
-          if (!video || !Number.isFinite(video.currentTime)) return null;
+          if (!video || !Number.isFinite(video.currentTime)) return { idle: true };
           const tracks = Array.from(video.textTracks, (track, index) => ({
             id: track.id || `${track.language}:${track.label}:${index}`,
             kind: track.kind, mode: track.mode, cues: track.cues
@@ -60,6 +78,8 @@ internal sealed class BilibiliSubtitleReader : IDisposable
 
     public bool Enabled => port != 0;
 
+    public SubtitleConnection Connection { get; private set; }
+
     public bool Start(string executable)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -100,26 +120,60 @@ internal sealed class BilibiliSubtitleReader : IDisposable
         if (!Enabled)
             return null;
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromMilliseconds(650));
+        Connection = SubtitleConnection.Disconnected;
         try
         {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(400));
             using var targets = JsonDocument.Parse(await client.GetStringAsync($"http://127.0.0.1:{port}/json/list", timeout.Token));
-            foreach (var target in targets.RootElement.EnumerateArray())
+            var endpoints = targets.RootElement.EnumerateArray()
+                .Select(ReadEndpoint)
+                .OfType<PlayerEndpoint>()
+                .OrderByDescending(target => target.IsPlayerWindow)
+                .ThenByDescending(target => target.Address == endpoint);
+            (JsonElement State, PlayerEndpoint Target)? best = null;
+            int bestScore = 0;
+
+            foreach (var target in endpoints)
             {
-                if (!TryGetEndpoint(target, out var address))
-                    continue;
+                if (cancellation.IsCancellationRequested)
+                    break;
 
-                var state = await EvaluateAsync(address, timeout.Token);
-                if (state.ValueKind != JsonValueKind.Object)
-                    continue;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                attempt.CancelAfter(TimeSpan.FromMilliseconds(500));
+                try
+                {
+                    var state = await EvaluateAsync(target.Address, attempt.Token);
+                    if (state.ValueKind != JsonValueKind.Object)
+                        continue;
 
-                return Snapshot(state, foreground, address.AbsolutePath);
+                    Connection = SubtitleConnection.Player;
+                    if (state.TryGetProperty("idle", out _))
+                        continue;
+
+                    var status = state.GetProperty("status").GetString();
+                    int score = (status is "playing" or "seeking" or "buffering" ? 2 : 0) +
+                                (target.IsPlayerWindow ? 1 : 0) + 1;
+                    if (score > bestScore)
+                    {
+                        best = (state, target);
+                        bestScore = score;
+                    }
+                    if (bestScore == 4)
+                        break;
+                }
+                catch (Exception error) when (error is WebSocketException or IOException or JsonException or
+                                              InvalidOperationException or KeyNotFoundException or OperationCanceledException)
+                {
+                    Disconnect();
+                }
             }
+
+            if (best is { } match)
+                return Snapshot(match.State, foreground, match.Target.Address.AbsolutePath);
         }
-        catch (Exception error) when (error is HttpRequestException or WebSocketException or
-                                      IOException or JsonException or InvalidOperationException or
-                                      KeyNotFoundException or OperationCanceledException)
+        catch (Exception error) when (error is HttpRequestException or IOException or JsonException or
+                                      InvalidOperationException or KeyNotFoundException or OperationCanceledException)
         {
             Disconnect();
         }
@@ -130,9 +184,10 @@ internal sealed class BilibiliSubtitleReader : IDisposable
         return null;
     }
 
-    private bool TryGetEndpoint(JsonElement target, out Uri address)
+    private sealed record PlayerEndpoint(Uri Address, bool IsPlayerWindow);
+
+    private PlayerEndpoint? ReadEndpoint(JsonElement target)
     {
-        address = null!;
         if (!target.TryGetProperty("type", out var type) || type.GetString() != "page" ||
             !target.TryGetProperty("url", out var page) ||
             !Uri.TryCreate(page.GetString(), UriKind.Absolute, out var uri) ||
@@ -141,10 +196,9 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             !Uri.TryCreate(websocket.GetString(), UriKind.Absolute, out var candidate) ||
             candidate.Scheme != "ws" || candidate.Host != "127.0.0.1" || candidate.Port != port ||
             candidate.UserInfo.Length != 0 || !candidate.AbsolutePath.StartsWith("/devtools/page/", StringComparison.Ordinal))
-            return false;
+            return null;
 
-        address = candidate;
-        return true;
+        return new(candidate, uri.AbsolutePath.EndsWith("/player.html", StringComparison.Ordinal));
     }
 
     private async Task<JsonElement> EvaluateAsync(Uri address, CancellationToken cancellation)
