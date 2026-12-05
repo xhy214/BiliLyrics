@@ -87,7 +87,8 @@ if (process.argv[3] === '--install-track-fixture') {
   process.exit(0)
 }
 
-let videoId = process.argv[3] ?? 'BV1GJ411x7h7'
+const findCaptioned = process.argv[3] === '--find-captioned-sample'
+let videoId = findCaptioned ? 'BV1GJ411x7h7' : process.argv[3] ?? 'BV1GJ411x7h7'
 if (!/^BV[A-Za-z0-9]{10}$/.test(videoId)) throw new Error('Invalid public Bilibili video ID')
 let publicTitle = null
 let publicVideo = null
@@ -107,11 +108,23 @@ try {
   if (payload?.data?.cid) {
     publicTitle = payload.data.title
     publicVideo = payload.data
-  } else if (!process.argv[3]) {
+  } else if (!process.argv[3] || findCaptioned) {
     const popular = await publicApi('/x/web-interface/popular?pn=1&ps=10')
-    const candidate = popular.payload?.data?.list?.find(video => /^BV[A-Za-z0-9]{10}$/.test(video.bvid))
+    const candidates = (popular.payload?.data?.list ?? []).filter(video => /^BV[A-Za-z0-9]{10}$/.test(video.bvid))
+    let candidate = candidates[0]
+    if (findCaptioned) {
+      candidate = null
+      for (const video of candidates.slice(0, 8)) {
+        const data = (await publicApi(`/x/player/v2?aid=${video.aid}&cid=${video.cid}&bvid=${video.bvid}`)).payload?.data
+        if (data?.subtitle?.subtitles?.length) {
+          candidate = video
+          break
+        }
+      }
+    }
     console.log('Official public video list:', JSON.stringify({
-      httpStatus: popular.httpStatus, serviceCode: popular.payload?.code, playableCandidate: Boolean(candidate)
+      httpStatus: popular.httpStatus, serviceCode: popular.payload?.code,
+      playableCandidate: Boolean(candidate), captionedSampleSearch: findCaptioned, bvid: candidate?.bvid
     }))
     if (candidate) {
       videoId = candidate.bvid
@@ -147,6 +160,11 @@ const inspect = `(() => ({
   })),
   selectedPlayers: window.selectedPlayers ? Object.keys(window.selectedPlayers).length : null,
   playerApi: window.BigPlayer ? Object.keys(window.BigPlayer).slice(0, 20) : [],
+  livePlayerApi: window.biliPlayer && {
+    keys: Object.keys(window.biliPlayer).slice(0, 24),
+    methods: Object.getOwnPropertyNames(Object.getPrototypeOf(window.biliPlayer)).filter(k =>
+      /subtitle|caption|track|time|video/.test(k.toLowerCase())).slice(0, 24)
+  },
   captionControls: Array.from(document.querySelectorAll('[class*="subtitle"]')).slice(0, 18).map(el => ({
     class: el.className, attrs: el.getAttributeNames()
   })),

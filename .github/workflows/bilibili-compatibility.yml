@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       video_id:
-        description: Public Bilibili BV identifier to reproduce
+        description: Public Bilibili BV identifier or --find-captioned-sample
         type: string
         required: false
 
