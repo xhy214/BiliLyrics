@@ -58,7 +58,7 @@ jobs:
             $archives = @(Get-ChildItem $client.DirectoryName -Filter '*.asar' -Recurse -File)
             foreach ($archive in $archives | Select-Object -First 3) {
               Write-Host "Packaged archive $($archive.Name)"
-              node tools/inspect-bilibili-package.mjs $archive.FullName | ForEach-Object { if ($_ -match '^(Subtitle store|Share resolver):') { Write-Host "::notice::$_" } else { Write-Host $_ } }
+              node tools/inspect-bilibili-package.mjs $archive.FullName | ForEach-Object { Write-Host $_ }
             }
             $probePort = 19452
             $started = Start-Process $client.FullName -ArgumentList "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$probePort" -PassThru
