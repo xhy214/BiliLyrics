@@ -50,8 +50,8 @@ jobs:
             Write-Host "Installed client file version: $($client.VersionInfo.FileVersion)"
             $archives = @(Get-ChildItem $client.DirectoryName -Filter '*.asar' -Recurse -File)
             foreach ($archive in $archives | Select-Object -First 3) {
-              Write-Host "::notice::Packaged archive $($archive.Name)"
-              node tools/inspect-bilibili-package.mjs $archive.FullName | ForEach-Object { Write-Host "::notice::$_" }
+              Write-Host "Packaged archive $($archive.Name)"
+              node tools/inspect-bilibili-package.mjs $archive.FullName
             }
             $probePort = 19452
             $started = Start-Process $client.FullName -ArgumentList "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$probePort" -PassThru
@@ -68,7 +68,15 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if ($targets) {
-              node tools/probe-bilibili-player.mjs $probePort | ForEach-Object { Write-Host "::notice::$_" }
+              $results = node tools/probe-bilibili-player.mjs $probePort
+              if ($LASTEXITCODE -ne 0) { throw 'The official client playback probe could not execute.' }
+              foreach ($line in $results) {
+                if ($line -match '^(Official public video|Official video link opened|Player surface:)') {
+                  Write-Host "::notice::$line"
+                } else {
+                  Write-Host $line
+                }
+              }
               $subtitleReport = Join-Path $env:RUNNER_TEMP 'BilibiliSubtitleProbe.json'
               $subtitleProbe = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili-subtitles $probePort `"$subtitleReport`"" -Wait -PassThru
               if ($subtitleProbe.ExitCode -ne 0) { throw "The subtitle probe exited with code $($subtitleProbe.ExitCode)." }
