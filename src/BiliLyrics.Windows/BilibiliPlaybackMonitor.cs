@@ -63,7 +63,7 @@ internal sealed class BilibiliPlaybackMonitor
         }
     }
 
-    private static string? RegisteredExecutable()
+    internal static string? RegisteredExecutable()
     {
         using var key = Registry.ClassesRoot.OpenSubKey(@"bilipc\shell\open\command");
         if (key?.GetValue(null) is not string command)

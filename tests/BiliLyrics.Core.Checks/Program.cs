@@ -42,3 +42,29 @@ Expect(overlay.Update(snapshot with { Timeline = null }, false, TimeSpan.Zero) i
 Expect(overlay.Update(snapshot, true, TimeSpan.Zero) is null, "Open control window hides the overlay");
 Expect(overlay.Update(snapshot, false, TimeSpan.Zero) is not null, "Closing the control window rechecks playback");
 Expect(overlay.Update(null, false, TimeSpan.Zero) is null, "Client exit hides the overlay");
+
+using (var subtitles = System.Text.Json.JsonDocument.Parse("""
+    {"body":[
+      {"from":2.125,"to":3.5,"content":"  原文\n第二行  "},
+      {"from":4,"to":5,"content":"下句"},
+      {"from":6,"content":"无结束时间"},
+      {"from":7,"to":6,"content":"时间倒置"},
+      {"from":8,"to":9,"content":null}
+    ]}
+    """))
+{
+    var track = NativeSubtitlePayload.Parse(subtitles.RootElement);
+    Expect(track.At(Ms(2125), TimeSpan.Zero).Current == "  原文\n第二行  ", "Native caption text and fractional times");
+    Expect(track.At(Ms(3510), TimeSpan.Zero).Next == "下句", "Native caption gap");
+    Expect(track.At(Ms(8000), TimeSpan.Zero).Next == "", "Malformed native cues are ignored");
+}
+
+using (var missing = System.Text.Json.JsonDocument.Parse("""{"body":null}"""))
+{
+    Expect(!NativeSubtitlePayload.Parse(missing.RootElement).HasCues, "No official subtitle payload produces no captions");
+}
+
+
+playback.Update(snapshot, false, TimeSpan.Zero);
+var seek = playback.Update(snapshot with { Status = PlaybackStatus.Seeking, Position = Ms(3600) }, false, TimeSpan.Zero);
+Expect(seek?.Current == "下一句", "Seeking repositions subtitles during the transient seek state");

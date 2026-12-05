@@ -5,7 +5,8 @@ public enum PlaybackStatus
     Stopped,
     Playing,
     Paused,
-    Buffering
+    Buffering,
+    Seeking
 }
 
 public sealed record PlaybackSnapshot(
@@ -39,7 +40,7 @@ public sealed class OverlayPlayback
             previousFrame = null;
         }
 
-        if (snapshot.Status == PlaybackStatus.Playing)
+        if (snapshot.Status is PlaybackStatus.Playing or PlaybackStatus.Seeking)
             previousFrame = timeline.At(snapshot.Position, offset);
 
         return previousFrame;
