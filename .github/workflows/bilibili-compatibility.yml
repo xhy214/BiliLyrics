@@ -1,0 +1,56 @@
+name: Bilibili 1.21.0 compatibility probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the BiliLyrics client probe
+        run: dotnet publish src/BiliLyrics.Windows -c Release -r win-x64 --self-contained -o preview
+      - name: Install and detect the official Bilibili client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $installer = Join-Path $env:RUNNER_TEMP 'bilibili-setup-v1.21.0.exe'
+            Invoke-WebRequest 'https://dl.hdslb.com/mobile/pack/bili_win/32069964/public/bilibili-setup-v1.21.0.exe' -OutFile $installer -TimeoutSec 90
+            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '02F5D9ED616AF704BF16B9B6E6146E41C503A9564D826668749ABFDF0CB35F7A') {
+              throw 'Bilibili installer SHA-256 does not match the 1.21.0 WinGet manifest.'
+            }
+            $installDir = Join-Path $env:RUNNER_TEMP 'BilibiliClient1210'
+            $result = Start-Process $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Bilibili installer exited with code $($result.ExitCode)." }
+            $client = Get-ChildItem $installDir -Filter 'bilibili.exe' -File -Recurse | Select-Object -First 1
+            if (-not $client) { throw 'The official installer did not produce bilibili.exe in the test directory.' }
+            Write-Host "Installed client file version: $($client.VersionInfo.FileVersion)"
+            Start-Process $client.FullName
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              if (Get-Process bilibili -ErrorAction SilentlyContinue) { break }
+              Start-Sleep -Seconds 1
+            }
+            $report = Join-Path $env:RUNNER_TEMP 'BilibiliPlaybackProbe.json'
+            $app = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili `"$report`"" -Wait -PassThru
+            if ($app.ExitCode -ne 0) { throw "The playback probe exited with code $($app.ExitCode)." }
+            $probe = Get-Content $report -Raw
+            Add-Content $env:GITHUB_STEP_SUMMARY "### Bilibili 1.21.0 startup probe"
+            Add-Content $env:GITHUB_STEP_SUMMARY '~~~json'
+            Add-Content $env:GITHUB_STEP_SUMMARY $probe
+            Add-Content $env:GITHUB_STEP_SUMMARY '~~~'
+            if (-not ($probe | ConvertFrom-Json).ClientDetected) {
+              throw 'The probe did not detect a running Bilibili client.'
+            }
+          } catch {
+            $message = $_.Exception.Message.Replace('%', '%25').Replace([string][char]13, '%0D').Replace([string][char]10, '%0A')
+            Write-Host "::error::$message"
+            throw
+          }

@@ -1,3 +1,6 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Windows;
 
@@ -8,6 +11,18 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--probe-bilibili", var report])
+        {
+            var playback = new BilibiliPlaybackMonitor().ReadAsync().GetAwaiter().GetResult();
+            var options = new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Converters = { new JsonStringEnumConverter() }
+            };
+            File.WriteAllText(report, JsonSerializer.Serialize(new { ClientDetected = playback is not null, Playback = playback }, options));
+            return;
+        }
+
         bool autostart = args.Contains("--autostart", StringComparer.Ordinal);
         using var showWindow = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BiliLyrics.ShowWindow");
         using var instance = new Mutex(initiallyOwned: true, @"Local\BiliLyrics.Instance", out bool firstInstance);
