@@ -71,7 +71,7 @@ jobs:
               $results = node tools/probe-bilibili-player.mjs $probePort
               if ($LASTEXITCODE -ne 0) { throw 'The official client playback probe could not execute.' }
               foreach ($line in $results) {
-                if ($line -match '^(Official public video|Official video link opened|Official player window call accepted|Player surface:)') {
+                if ($line -match '^(Official public video|Official video link opened|Official player window call|Player surface:)') {
                   Write-Host "::notice::$line"
                 } else {
                   Write-Host $line

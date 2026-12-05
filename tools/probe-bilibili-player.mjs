@@ -210,15 +210,34 @@ if (!opened) {
 if (!opened && publicVideo?.aid && publicVideo?.cid) {
   for (const page of await pages()) {
     if (!new URL(page.url).pathname.endsWith('index.html')) continue;
-    const clip = { bvid: videoId, aid: publicVideo.aid, cid: publicVideo.cid, page: 1 }
+    const url = `https://www.bilibili.com/video/${videoId}`
     const result = await evaluate(page, `(async () => {
       const bridge = window.biliBridgePc;
-      if (!bridge || typeof bridge.callNative !== 'function') return false;
-      await bridge.callNative('window/openPlayerWindow', ${JSON.stringify(clip)});
-      return true;
-    })()`).catch(() => false)
-    console.log('Official player window call accepted:', result)
-    opened = result;
+      if (!bridge || typeof bridge.callNative !== 'function') return 'bridge-unavailable';
+      // The 1.21.0 share-card entry resolves a video URL before opening a native player.
+      const share = new URL('/assets/index.2868c994.js', location.origin);
+      const response = await fetch(share);
+      if (!response.ok) return 'share-entry-unavailable';
+      const source = await response.text();
+      const call = source.match(/await ([$\\w]+)\\(p\\);[$\\w]+\\(["']window\\/openPlayerWindow/);
+      if (!call) return 'player-resolver-unavailable';
+      for (const entry of source.matchAll(/import\\s*\\{([^}]+)\\}\\s*from\\s*["'](\\.\\/[^"']+)["']/g)) {
+        const binding = entry[1].split(',').map(item => item.trim().split(/\\s+as\\s+/))
+          .find(parts => (parts[1] || parts[0]) === call[1]);
+        if (!binding) continue;
+        const dependency = new URL(entry[2], share);
+        if (dependency.origin !== location.origin) return 'unexpected-resolver-origin';
+        const resolver = (await import(dependency.href))[binding[0]];
+        if (typeof resolver !== 'function') return 'invalid-player-resolver';
+        const data = await resolver(${JSON.stringify(url)});
+        if (!data) return 'video-resolver-returned-no-data';
+        await bridge.callNative('window/openPlayerWindow', data);
+        return 'opened';
+      }
+      return 'player-resolver-import-unavailable';
+    })()`).catch(error => error.message)
+    console.log('Official player window call:', result)
+    opened = result === 'opened';
     break
   }
 }
