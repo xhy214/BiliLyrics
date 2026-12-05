@@ -68,6 +68,7 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if ($targets) {
+              node tools/probe-bilibili-player.mjs $probePort | ForEach-Object { Write-Host "::notice::$_" }
               foreach ($target in $targets) {
                 $uri = [Uri]$target.url
                 Write-Host "::notice::Client target: type=$($target.type), scheme=$($uri.Scheme), host=$($uri.Host)"
