@@ -38,7 +38,10 @@ try {
     Wait-ForMainWindow $app
     Write-Host 'The installed app opened its main window.'
 } finally {
-    if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+    if (-not $app.HasExited) {
+        Stop-Process -Id $app.Id
+        if (-not $app.WaitForExit(10000)) { throw 'BiliLyrics did not stop.' }
+    }
 }
 
 $app = Start-Process $exe -ArgumentList '--autostart' -PassThru
@@ -55,7 +58,10 @@ try {
     Wait-ForMainWindow $app
     Write-Host 'Manual launch reopened the existing tray instance.'
 } finally {
-    if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+    if (-not $app.HasExited) {
+        Stop-Process -Id $app.Id
+        if (-not $app.WaitForExit(10000)) { throw 'BiliLyrics did not stop.' }
+    }
 }
 
 Remove-ItemProperty $runKey BiliLyrics

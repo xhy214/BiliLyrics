@@ -25,11 +25,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $compiler)) {
-            choco install innosetup --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.1.exe'
+          $toolDir = Join-Path $env:RUNNER_TEMP 'BiliLyrics Inno Setup'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe' -OutFile $setup
+          $expected = '4D11E8050B6185E0D49BD9E8CC661A7A59F44959A621D31D11033124C4E8A7B0'
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Inno Setup checksum mismatch.'
           }
+          $setupResult = Start-Process $setup -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$toolDir`""
+          ) -Wait -PassThru
+          if ($setupResult.ExitCode -ne 0) {
+            throw "Inno Setup installation failed with code $($setupResult.ExitCode)."
+          }
+          $compiler = Join-Path $toolDir 'ISCC.exe'
           $appVersion = [xml](Get-Content src/BiliLyrics.Windows/BiliLyrics.Windows.csproj -Raw)
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler missing: $compiler" }
           $output = & $compiler "/DAppVersion=$($appVersion.Project.PropertyGroup.Version)" installer/BiliLyrics.iss 2>&1
