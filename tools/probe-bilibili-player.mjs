@@ -123,6 +123,23 @@ try {
   console.log('Official public video metadata request failed:', error.name, error.cause?.code ?? '')
 }
 
+if (publicVideo?.cid && publicVideo?.aid) {
+  console.log('Official public video caption list:', JSON.stringify({
+    count: Array.isArray(publicVideo.subtitle?.list) ? publicVideo.subtitle.list.length : null
+  }))
+  try {
+    const { httpStatus, payload } = await publicApi(`/x/player/v2?aid=${publicVideo.aid}&cid=${publicVideo.cid}&bvid=${videoId}`)
+    const tracks = payload?.data?.subtitle?.subtitles
+    console.log('Official player caption list:', JSON.stringify({
+      httpStatus, serviceCode: payload?.code,
+      count: Array.isArray(tracks) ? tracks.length : null,
+      loginRequired: payload?.data?.subtitle?.need_login_subtitle === true
+    }))
+  } catch (error) {
+    console.log('Official player caption list request failed:', error.name, error.cause?.code ?? '')
+  }
+}
+
 const inspect = `(() => ({
   ready: document.readyState,
   searchInputs: Array.from(document.querySelectorAll('input')).slice(0, 8).map(i => ({
