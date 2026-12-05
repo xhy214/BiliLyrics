@@ -92,6 +92,20 @@ jobs:
               Write-Host "::notice::BiliLyrics subtitle probe: $(Get-Content $subtitleReport -Raw)"
               $observed = Get-Content $subtitleReport -Raw | ConvertFrom-Json
               if (-not $observed.PlayerObserved) {
+                $networkReport = Join-Path $env:RUNNER_TEMP 'BilibiliSubtitleNetworkProbe.json'
+                $networkProbe = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili-network $probePort `"$networkReport`"" -PassThru
+                Start-Sleep -Seconds 2
+                node tools/probe-bilibili-player.mjs $probePort --install-network-fixture
+                if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the controlled native response.' }
+                if (-not $networkProbe.WaitForExit(20000) -or $networkProbe.ExitCode -ne 0) {
+                  throw 'The network subtitle probe did not exit successfully.'
+                }
+                $network = Get-Content $networkReport -Raw | ConvertFrom-Json
+                if (-not $network.TimedSubtitlesObserved) {
+                  throw 'BiliLyrics did not read the controlled subtitle response from the official renderer.'
+                }
+                Write-Host '::notice::A controlled subtitle HTTP response was captured and matched to the current caption.'
+
                 node tools/probe-bilibili-player.mjs $probePort --install-track-fixture
                 if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the controlled timed subtitle fixture.' }
                 $fixtureProbe = Start-Process (Resolve-Path preview/BiliLyrics.exe) -ArgumentList "--probe-bilibili-subtitles $probePort `"$subtitleReport`"" -Wait -PassThru

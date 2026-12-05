@@ -41,7 +41,57 @@ async function evaluate(target, expression) {
   }
 }
 
-if (process.argv[3] === '--install-track-fixture') {
+async function fulfillSubtitleFixture(target, text) {
+  const url = 'https://subtitle.bilibili.com/bililyrics-ci-fixture.json'
+  const socket = new WebSocket(target.webSocketDebuggerUrl)
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Network subtitle fixture timed out')), 6000)
+      const send = (id, method, params) => socket.send(JSON.stringify({ id, method, params }))
+      const fail = message => { clearTimeout(timer); reject(new Error(message)) }
+      socket.addEventListener('error', () => fail('Could not connect the network subtitle fixture'), { once: true })
+      socket.addEventListener('open', () => send(1, 'Fetch.enable', { patterns: [{ urlPattern: url }] }), { once: true })
+      socket.addEventListener('message', event => {
+        const message = JSON.parse(event.data)
+        if (message.error) { fail('DevTools rejected the fixture command'); return }
+        if (message.id === 1) {
+          send(2, 'Runtime.evaluate', {
+            expression: `fetch(${JSON.stringify(url)}).then(response => response.json())`,
+            awaitPromise: true,
+            returnByValue: true
+          })
+        } else if (message.method === 'Fetch.requestPaused') {
+          if (message.params.request.url !== url) {
+            fail('Unexpected URL intercepted by the fixture')
+            return
+          }
+          send(3, 'Fetch.fulfillRequest', {
+            requestId: message.params.requestId,
+            responseCode: 200,
+            responseHeaders: [
+              { name: 'Content-Type', value: 'application/json' },
+              { name: 'Access-Control-Allow-Origin', value: 'https://bilipc.bilibili.com' }
+            ],
+            body: Buffer.from(JSON.stringify({ body: [{ from: 0, to: 1, content: text }] })).toString('base64')
+          })
+        } else if (message.id === 2) {
+          if (message.result?.exceptionDetails || !message.result?.result?.value?.body) {
+            fail('The renderer did not receive the controlled subtitle response')
+            return
+          }
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+    })
+  } finally {
+    socket.close()
+  }
+}
+
+if (['--install-track-fixture', '--install-network-fixture'].includes(process.argv[3])) {
+  const network = process.argv[3] === '--install-network-fixture'
+  const fixtureCaption = '字幕线路检查'
   const targets = await pages()
   const playerWindow = targets.find(target => new URL(target.url).pathname === '/player.html')
   const target = playerWindow ?? targets[0]
@@ -59,7 +109,9 @@ if (process.argv[3] === '--install-track-fixture') {
     for (const [offset, value] of [[20, 1], [22, 1], [32, 1], [34, 8]])
       header.setUint16(offset, value, true)
     new Uint8Array(audio, 44).fill(128)
+    for (const old of document.querySelectorAll('[data-bililyrics-fixture]')) old.remove()
     const video = document.createElement('video')
+    video.dataset.bililyricsFixture = 'true'
     video.preload = 'metadata'
     video.muted = true
     video.style.display = 'none'
@@ -67,7 +119,7 @@ if (process.argv[3] === '--install-track-fixture') {
     let track = null
     if (${withCaptions}) {
       track = video.addTextTrack('subtitles', 'BiliLyrics CI fixture', 'zh-CN')
-      track.addCue(new VTTCue(0, 1, '字幕线路检查'))
+      track.addCue(new VTTCue(0, 1, ${JSON.stringify(fixtureCaption)}))
       track.mode = 'showing'
     }
     return await new Promise(resolve => {
@@ -82,8 +134,20 @@ if (process.argv[3] === '--install-track-fixture') {
   const competingPage = targets.find(page => page.id !== target.id && new URL(page.url).pathname === '/index.html')
   if (competingPage && !(await addFixture(competingPage, false)))
     throw new Error('The competing media fixture did not load')
-  if (!(await addFixture(target, true))) throw new Error('The timed track fixture did not load')
-  console.log('Controlled HTML media fixture with one timed subtitle installed')
+  if (!(await addFixture(target, !network))) throw new Error('The timed track fixture did not load')
+  if (network) {
+    await evaluate(target, `(() => {
+      const rendered = document.createElement('div')
+      rendered.dataset.bililyricsFixture = 'true'
+      rendered.className = 'bili-subtitle-x-subtitle-panel-major-group'
+      rendered.textContent = ${JSON.stringify(fixtureCaption)}
+      document.body.prepend(rendered)
+      return true
+    })()`)
+    await fulfillSubtitleFixture(target, fixtureCaption)
+  }
+  console.log(network ? 'Controlled subtitle response supplied through DevTools' :
+    'Controlled HTML media fixture with one timed subtitle installed')
   process.exit(0)
 }
 

@@ -1,3 +1,4 @@
+using BiliLyrics.Core;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -23,11 +24,21 @@ internal static class Program
             return;
         }
 
-        if (args is ["--probe-bilibili-subtitles", var portText, var subtitleReport] &&
+        if (args is [var probe, var portText, var subtitleReport] &&
+            probe is "--probe-bilibili-subtitles" or "--probe-bilibili-network" &&
             int.TryParse(portText, out int port) && port is >= 1024 and <= 65535)
         {
             using var reader = new BilibiliSubtitleReader(port);
-            var state = reader.ReadAsync(false, CancellationToken.None).GetAwaiter().GetResult();
+            int attempts = probe == "--probe-bilibili-network" ? 60 : 1;
+            PlaybackSnapshot? state = null;
+            for (int attempt = 0; attempt < attempts; attempt++)
+            {
+                state = reader.ReadAsync(false, CancellationToken.None).GetAwaiter().GetResult();
+                if (state?.Timeline?.HasCues == true || attempts == 1)
+                    break;
+                Thread.Sleep(150);
+            }
+
             var result = new { PlayerObserved = state is not null, TimedSubtitlesObserved = state?.Timeline?.HasCues == true };
             File.WriteAllText(subtitleReport, JsonSerializer.Serialize(result));
             return;

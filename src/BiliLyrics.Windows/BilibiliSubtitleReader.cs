@@ -51,8 +51,14 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             id: track.id || `${track.language}:${track.label}:${index}`,
             kind: track.kind, mode: track.mode, cues: track.cues
           })).filter(track => track.kind === 'captions' || track.kind === 'subtitles');
+          const activeTrack = Array.from(video.querySelectorAll('track')).find(track =>
+            track.track.mode === 'showing' && (track.kind === 'captions' || track.kind === 'subtitles'));
+          const captions = Array.from(document.querySelectorAll('.bili-subtitle-x-subtitle-panel-major-group'));
+          const visibleCaption = captions.find(caption => caption.getClientRects().length > 0);
           return {
             video: source,
+            subtitleUrl: activeTrack?.src || null,
+            displayedCaption: visibleCaption?.textContent || null,
             position: video.currentTime,
             status: video.paused !== false || video.ended ? 'paused' :
               video.seeking ? 'seeking' : video.readyState < 3 ? 'buffering' : 'playing',
@@ -81,6 +87,7 @@ internal sealed class BilibiliSubtitleReader : IDisposable
 
     private Uri? endpoint;
     private ClientWebSocket? socket;
+    private readonly Dictionary<Uri, PlayerSubtitleResponses> networkCaptions = new();
     private (string Video, string Track)? selected;
     private string? previousPayload;
     private LyricTimeline? timeline;
@@ -140,7 +147,10 @@ internal sealed class BilibiliSubtitleReader : IDisposable
                 .Select(ReadEndpoint)
                 .OfType<PlayerEndpoint>()
                 .OrderByDescending(target => target.IsPlayerWindow)
-                .ThenByDescending(target => target.Address == endpoint);
+                .ThenByDescending(target => target.Address == endpoint)
+                .ToArray();
+            foreach (var address in networkCaptions.Keys.Except(endpoints.Select(target => target.Address)).ToArray())
+                networkCaptions.Remove(address);
             (JsonElement State, PlayerEndpoint Target)? best = null;
             int bestScore = 0;
 
@@ -169,7 +179,7 @@ internal sealed class BilibiliSubtitleReader : IDisposable
                         best = (state, target);
                         bestScore = score;
                     }
-                    if (bestScore == 7)
+                    if (target.IsPlayerWindow)
                         break;
                 }
                 catch (Exception error) when (error is WebSocketException or IOException or JsonException or
@@ -180,7 +190,7 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             }
 
             if (best is { } match)
-                return Snapshot(match.State, foreground, match.Target.Address.AbsolutePath);
+                return Snapshot(match.State, foreground, match.Target.Address);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or JsonException or
                                       InvalidOperationException or KeyNotFoundException or OperationCanceledException)
@@ -213,6 +223,12 @@ internal sealed class BilibiliSubtitleReader : IDisposable
 
     private async Task<JsonElement> EvaluateAsync(Uri address, CancellationToken cancellation)
     {
+        if (!networkCaptions.TryGetValue(address, out var captions))
+        {
+            captions = new PlayerSubtitleResponses();
+            networkCaptions.Add(address, captions);
+        }
+
         if (endpoint != address || socket?.State != WebSocketState.Open)
         {
             Disconnect();
@@ -220,23 +236,43 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             socket.Options.Proxy = null;
             await socket.ConnectAsync(address, cancellation);
             endpoint = address;
+            await CommandAsync("Network.enable", new { maxTotalBufferSize = 8 * 1024 * 1024,
+                maxResourceBufferSize = 4 * 1024 * 1024 }, captions, cancellation);
         }
 
-        int id = ++requestId;
-        var request = JsonSerializer.SerializeToUtf8Bytes(new
+        var reply = await CommandAsync("Runtime.evaluate", new { expression = ReadPlayer, returnByValue = true }, captions, cancellation);
+        if (!reply.TryGetProperty("result", out var result) ||
+            result.TryGetProperty("exceptionDetails", out _) ||
+            !result.TryGetProperty("result", out var value) ||
+            !value.TryGetProperty("value", out var state) ||
+            state.ValueKind != JsonValueKind.Object)
+            return default;
+        if (state.TryGetProperty("idle", out _))
+            return state;
+
+        captions.SetVideo(state.GetProperty("video").GetString()!);
+        for (int i = 0; i < 4 && captions.TryTakeCompleted(out var completed); i++)
         {
-            id,
-            method = "Runtime.evaluate",
-            @params = new { expression = ReadPlayer, returnByValue = true }
-        });
-        await socket.SendAsync(request, WebSocketMessageType.Text, true, cancellation);
+            var body = await CommandAsync("Network.getResponseBody", new { requestId = completed.Id }, captions, cancellation);
+            captions.Store(completed.Url, body);
+        }
+        return state;
+
+    }
+
+    private async Task<JsonElement> CommandAsync(string method, object parameters, PlayerSubtitleResponses captions, CancellationToken cancellation)
+    {
+        var connection = socket!;
+        int id = ++requestId;
+        var request = JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters });
+        await connection.SendAsync(request, WebSocketMessageType.Text, true, cancellation);
 
         byte[] buffer = new byte[8192];
         using var reply = new MemoryStream();
         while (true)
         {
-            var part = await socket.ReceiveAsync(buffer.AsMemory(), cancellation);
-            if (part.MessageType != WebSocketMessageType.Text || reply.Length + part.Count > 4 * 1024 * 1024)
+            var part = await connection.ReceiveAsync(buffer.AsMemory(), cancellation);
+            if (part.MessageType != WebSocketMessageType.Text || reply.Length + part.Count > 5 * 1024 * 1024)
                 throw new IOException("Invalid response from the local player.");
 
             reply.Write(buffer, 0, part.Count);
@@ -246,22 +282,16 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             using var message = JsonDocument.Parse(reply.GetBuffer().AsMemory(0, (int)reply.Length));
             var root = message.RootElement;
             if (root.TryGetProperty("id", out var replyId) && replyId.GetInt32() == id)
-            {
-                if (root.TryGetProperty("result", out var result) &&
-                    !result.TryGetProperty("exceptionDetails", out _) &&
-                    result.TryGetProperty("result", out var value) && value.TryGetProperty("value", out var state))
-                    return state.Clone();
+                return root.Clone();
 
-                return default;
-            }
-
+            captions.Observe(root);
             reply.SetLength(0);
         }
     }
 
-    private PlaybackSnapshot Snapshot(JsonElement state, bool foreground, string page)
+    private PlaybackSnapshot Snapshot(JsonElement state, bool foreground, Uri page)
     {
-        string video = page + state.GetProperty("video").GetString();
+        string video = page.AbsolutePath + state.GetProperty("video").GetString();
         double seconds = state.GetProperty("position").GetDouble();
         var position = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, TimeSpan.FromDays(30).TotalSeconds));
         var status = state.GetProperty("status").GetString() switch
@@ -289,7 +319,12 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             selected = null;
             previousPayload = null;
             timeline = null;
-            return new(foreground, status, position, video, null, null);
+            var responses = networkCaptions[page];
+            var resolved = responses.Resolve(position, state.GetProperty("subtitleUrl").GetString(),
+                state.GetProperty("displayedCaption").GetString());
+            return resolved is { } native
+                ? new(foreground, status, position, video, native.Id, native.Timeline)
+                : new(foreground, status, position, video, null, null);
         }
 
         string trackId = track.GetProperty("id").GetString()!;
@@ -311,7 +346,12 @@ internal sealed class BilibiliSubtitleReader : IDisposable
             }
         }
 
-        return new(foreground, status, position, video, trackId, timeline);
+        var nativeTrack = timeline?.HasCues == true ? null :
+            networkCaptions[page].Resolve(position, state.GetProperty("subtitleUrl").GetString(),
+                state.GetProperty("displayedCaption").GetString());
+        return nativeTrack is { } match
+            ? new(foreground, status, position, video, match.Id, match.Timeline)
+            : new(foreground, status, position, video, trackId, timeline);
     }
 
     private void Disconnect()
