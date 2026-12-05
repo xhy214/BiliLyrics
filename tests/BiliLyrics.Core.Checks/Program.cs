@@ -65,6 +65,6 @@ using (var missing = System.Text.Json.JsonDocument.Parse("""{"body":null}"""))
 }
 
 
-playback.Update(snapshot, false, TimeSpan.Zero);
-var seek = playback.Update(snapshot with { Status = PlaybackStatus.Seeking, Position = Ms(3600) }, false, TimeSpan.Zero);
+overlay.Update(snapshot, false, TimeSpan.Zero);
+var seek = overlay.Update(snapshot with { Status = PlaybackStatus.Seeking, Position = Ms(3600) }, false, TimeSpan.Zero);
 Expect(seek?.Current == "下一句", "Seeking repositions subtitles during the transient seek state");
