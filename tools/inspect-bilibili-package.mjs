@@ -26,6 +26,7 @@ try {
   const playerMembers = new Set()
   const navigation = new Set()
   const openPlayerSignatures = []
+  const nativeCaptions = new Map()
   function walk(entries, prefix = '') {
     for (const [name, entry] of Object.entries(entries)) {
       const path = prefix + name
@@ -34,6 +35,17 @@ try {
       } else if (!entry.unpacked && entry.offset !== undefined &&
                  /\.(js|cjs|mjs|html)$/.test(name) && entry.size <= 32 * 1024 * 1024) {
         const source = read(8 + size + Number(entry.offset), entry.size).toString('utf8')
+        if (path.endsWith('/core.js') || path.includes('/player.')) {
+          for (const token of ['currentSubtitle', 'setTextTrack', 'getTextTracks', 'subtitle_url', 'getSubtitleSwitchedText']) {
+            if (nativeCaptions.has(token)) continue
+            const position = source.indexOf(token)
+            if (position >= 0) nativeCaptions.set(token, source.slice(Math.max(0, position - 90), position + 180))
+          }
+        }
+        if (path === 'render/assets/index.2868c994.js') {
+          const position = source.indexOf('b=async')
+          if (position >= 0) console.log('Share resolver:', JSON.stringify(source.slice(position, position + 1800)))
+        }
         for (const match of source.matchAll(/bilipc:\/\/[a-zA-Z/_-]+/g))
           routes.add(match[0])
         if (path.endsWith('/core.js') || /\/player\.[\w]+\.js$/.test(path)) {
@@ -58,6 +70,8 @@ try {
     }
   }
   walk(index.files)
+  for (const [name, context] of nativeCaptions)
+    console.log('Caption interface:', name, JSON.stringify(context))
   console.log('Official protocol routes:', Array.from(routes).slice(0, 35).join(', '))
   console.log('Open player call shape:', JSON.stringify(openPlayerSignatures))
   console.log('Navigation calls:', Array.from(navigation).filter(name => /open|play|video|search/i.test(name)).slice(0, 45).join(', '))
