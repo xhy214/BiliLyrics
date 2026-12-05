@@ -56,7 +56,14 @@ jobs:
           exit $status
       - name: Verify installation, startup, and uninstall
         shell: pwsh
-        run: ./installer/check-installer.ps1
+        run: |
+          try {
+            ./installer/check-installer.ps1
+          } catch {
+            $message = $_.Exception.Message.Replace('%', '%25').Replace([string][char]13, '%0D').Replace([string][char]10, '%0A')
+            Write-Host "::error::$message"
+            throw
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: BiliLyrics-Setup-win-x64
