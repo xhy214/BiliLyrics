@@ -41,16 +41,27 @@ async function evaluate(target, expression) {
   }
 }
 
+const videoId = process.argv[3] ?? 'BV1GJ411x7h7'
+if (!/^BV[A-Za-z0-9]{10}$/.test(videoId)) throw new Error('Invalid public Bilibili video ID')
+
+try {
+  const metadata = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${videoId}`, {
+    signal: AbortSignal.timeout(10000)
+  })
+  const payload = await metadata.json().catch(() => null)
+  console.log('Official public video metadata:', JSON.stringify({
+    httpStatus: metadata.status, serviceCode: payload?.code, metadataAvailable: Boolean(payload?.data?.cid)
+  }))
+} catch (error) {
+  console.log('Official public video metadata request failed:', error.name, error.cause?.code ?? '')
+}
+
 const inspect = `(() => ({
   ready: document.readyState,
-  playerNavigation: typeof window.handleGoToPlayer === 'function' ?
-    String(window.handleGoToPlayer).slice(0, 480) : null,
-  playerLoader: typeof window.loadBiliPlayer === 'function' ?
-    String(window.loadBiliPlayer).slice(0, 280) : null,
-  selectedPlayers: window.selectedPlayers && {
-    type: typeof window.selectedPlayers,
-    keys: Object.keys(window.selectedPlayers).slice(0, 12)
-  },
+  searchInputs: Array.from(document.querySelectorAll('input')).slice(0, 8).map(i => ({
+    type: i.type, placeholder: i.placeholder, label: i.getAttribute('aria-label')
+  })),
+  selectedPlayers: window.selectedPlayers ? Object.keys(window.selectedPlayers).length : null,
   route: location.pathname.replace(/BV[a-zA-Z0-9]+/g, '<video>'),
   buttons: Array.from(document.querySelectorAll('button')).length,
   videoLinks: Array.from(document.querySelectorAll('a')).filter(a =>
@@ -64,7 +75,7 @@ const inspect = `(() => ({
     time: Math.round(v.currentTime * 1000),
     tracks: Array.from(v.textTracks, t => ({ kind: t.kind, mode: t.mode, cues: t.cues?.length ?? 0 }))
   })),
-  playerGlobals: Object.keys(window).filter(k => /player|subtitle|bilibili/i.test(k)).slice(0, 20)
+  playerGlobals: Object.keys(window).filter(k => /player|subtitle|bilibili|bridge|ipc/i.test(k)).slice(0, 20)
 }))()`
 
 const openOfficialVideo = `(() => {
@@ -98,6 +109,30 @@ let opened = false
 for (const page of initial) {
   if (await evaluate(page, openOfficialVideo)) {
     opened = true
+    break
+  }
+}
+if (!opened) {
+  for (const page of initial) {
+    const searched = await evaluate(page, `(() => {
+      const input = Array.from(document.querySelectorAll('input')).find(input =>
+        input.type === 'search' || /搜索|search/i.test(input.placeholder + (input.getAttribute('aria-label') || '')));
+      if (!input) return false;
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(videoId)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      return true;
+    })()`).catch(() => false)
+    if (!searched) continue;
+    console.log('Entered a public video ID into official client search')
+    await new Promise(resolve => setTimeout(resolve, 6000))
+    for (const resultPage of await pages()) {
+      if (await evaluate(resultPage, openOfficialVideo).catch(() => false)) {
+        opened = true
+        break
+      }
+    }
     break
   }
 }
