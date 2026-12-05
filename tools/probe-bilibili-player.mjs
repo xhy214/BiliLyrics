@@ -43,6 +43,14 @@ async function evaluate(target, expression) {
 
 const inspect = `(() => ({
   ready: document.readyState,
+  playerNavigation: typeof window.handleGoToPlayer === 'function' ?
+    String(window.handleGoToPlayer).slice(0, 480) : null,
+  playerLoader: typeof window.loadBiliPlayer === 'function' ?
+    String(window.loadBiliPlayer).slice(0, 280) : null,
+  selectedPlayers: window.selectedPlayers && {
+    type: typeof window.selectedPlayers,
+    keys: Object.keys(window.selectedPlayers).slice(0, 12)
+  },
   route: location.pathname.replace(/BV[a-zA-Z0-9]+/g, '<video>'),
   buttons: Array.from(document.querySelectorAll('button')).length,
   videoLinks: Array.from(document.querySelectorAll('a')).filter(a =>
