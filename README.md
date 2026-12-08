@@ -36,4 +36,5 @@ dotnet build BiliLyrics.sln -c Release
 
 - 已在 Windows 10/11 x64 与哔哩哔哩官方 Windows 客户端环境下验证，不支持网页版。
 - 本项目为个人项目，与哔哩哔哩官方无关。
+- 本项目采用 MIT 协议开源，详见 [LICENSE](LICENSE)。
 - 问题反馈与建议请提交 Issue。
