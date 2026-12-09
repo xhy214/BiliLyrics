@@ -10,3 +10,7 @@ data/
 # 仅本地使用，不发布
 .claude/
 产品文档.md
+
+# 本地 SDK 缓存（环境变量误设为相对路径时产生）
+*.dotnet_home/
+*.nuget/

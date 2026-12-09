@@ -115,8 +115,11 @@ public sealed class BilibiliClientService : IDisposable
                 return ActionResult.Fail("未找到哔哩哔哩客户端，请点击“浏览”手动选择哔哩哔哩.exe。");
             }
 
+            MediaSessionCapture? resume = null;
             if (CountProcesses() > 0)
             {
+                Update(Busy("正在记录播放状态…"));
+                resume = await MediaSessionProbe.PauseAndCaptureAsync(_cts.Token).ConfigureAwait(false);
                 Update(Busy("正在关闭哔哩哔哩…"));
                 var killError = await KillAllAsync(_cts.Token).ConfigureAwait(false);
                 if (killError != null)
@@ -126,7 +129,7 @@ public sealed class BilibiliClientService : IDisposable
                 }
             }
 
-            return await LaunchAsync(exePath, _cts.Token).ConfigureAwait(false);
+            return await LaunchAsync(exePath, _cts.Token, resume).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -189,7 +192,10 @@ public sealed class BilibiliClientService : IDisposable
         }
     }
 
-    private async Task<ActionResult> LaunchAsync(string exePath, CancellationToken cancellationToken)
+    private async Task<ActionResult> LaunchAsync(
+        string exePath,
+        CancellationToken cancellationToken,
+        MediaSessionCapture? resume = null)
     {
         int port;
         try
@@ -237,6 +243,23 @@ public sealed class BilibiliClientService : IDisposable
                 _config.Config.DebugPort = port;
                 _config.Config.BilibiliExePath = exePath;
                 _config.Save();
+
+                if (resume != null)
+                {
+                    Update(Busy("正在恢复播放…"));
+                    try
+                    {
+                        await PlaybackRestorer.RestoreAsync(port, resume, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                    }
+                }
+
                 await RefreshCoreAsync(force: true, CancellationToken.None).ConfigureAwait(false);
                 return ActionResult.Ok;
             }

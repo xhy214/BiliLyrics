@@ -37,6 +37,16 @@ public static class OnlineLyricsCalibrator
     private const double MergeSimilarityFloor = 0.3;
     private const int MaxMergeLines = 3;
 
+    // 现场/翻唱版的歌词断行与结构和录音室版差别很大，选版本时降权；
+    // 有 AI 字幕时以其整体相似度为准，但同样保留少量版本惩罚。
+    private const double VariantSourceWeight = 0.85;
+    private const double VariantConsensusPenalty = 0.08;
+
+    // 缓存版本与视频字幕明显对不上时（如缓存了错误的现场版），
+    // 重新联网寻找更吻合的版本；只有更好到一定程度才替换缓存。
+    private const double CacheRecheckFloor = 0.85;
+    private const double CacheImprovementMargin = 0.03;
+
     private static readonly Regex TimestampPrefix = new(
         @"^\s*\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]",
         RegexOptions.Compiled);
@@ -51,6 +61,10 @@ public static class OnlineLyricsCalibrator
         @"^\s*[^:：\n]{0,20}?(?:作词|作曲|词曲|编曲|填词|谱曲|词|曲|制作人|制作|监制|出品人|出品|发行|录音室|录音师|录音|混音|母带|吉他|贝斯|低音吉他|鼓|键盘|和声编写|和声|和音|合声|弦乐编写|弦乐|原唱|演唱|配唱|制作协力|制作统筹|人声|op|sp)[^:：\n]{0,60}[:：]"
         + @"|^\s*[^:：\n]{0,20}?(?:lyrics?|composer?|arranger?|producer|written\s+by)[^:：\n]{0,30}[:：]",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex VariantMarker = new(
+        @"(?i)(?<![a-z])(?:live|cover|remix|dj|karaoke|instrumental|acoustic)(?![a-z])"
+        + @"|现场|演唱会|翻唱|翻自|改编|混音|伴奏|纯音乐",
+        RegexOptions.Compiled);
 
     public static async Task<CalibrationResult?> CalibrateAsync(
         string? videoKey,
@@ -89,6 +103,8 @@ public static class OnlineLyricsCalibrator
         }
 
         var cached = LyricsCache.TryLoad(videoKey, songKey);
+        CalibrationResult? cachedResult = null;
+        var cachedScore = double.NegativeInfinity;
         if (cached != null)
         {
             var cachedItems = new List<LineItem>(cached.Lines.Count);
@@ -104,7 +120,7 @@ public static class OnlineLyricsCalibrator
                 cachedItems.Add(new LineItem(i, raw, normalized, cached.Lines[i].Time));
             }
 
-            var cachedResult = UseOfficialLyrics(
+            cachedResult = UseOfficialLyrics(
                 aiItems,
                 cachedItems,
                 cached.Sources,
@@ -113,59 +129,99 @@ public static class OnlineLyricsCalibrator
                 true);
             if (cachedResult != null)
             {
-                LyricsCache.Link(videoKey, songKey, cached);
-                return cachedResult;
+                cachedScore = VersionSimilarity(aiItems, cachedItems, cached.Title, cached.Artist)
+                    - (IsVariantSource(cached.Title, cached.Album) ? VariantConsensusPenalty : 0);
+                if (cachedScore >= CacheRecheckFloor)
+                {
+                    LyricsCache.Link(videoKey, songKey, cached);
+                    return cachedResult;
+                }
             }
+
+            // 缓存的版本与字幕明显对不上（例如缓存了现场版）：联网重新挑
+            // 版本；网络失败或没有更好的版本时仍回退到缓存。
         }
 
         if (query == null)
         {
-            return null;
+            return ReturnCached(videoKey, songKey, cached, cachedResult);
         }
 
-        var candidates = await LyricsLookup.FindAsync(query, cancellationToken).ConfigureAwait(false);
-        if (candidates.Count == 0)
+        List<Consensus> consensuses;
+        try
         {
-            return null;
-        }
-
-        var parsed = new List<CandidateLyrics>();
-        foreach (var candidate in candidates)
-        {
-            var items = ParseCandidateLines(candidate);
-            if (items.Count >= 3)
+            var candidates = await LyricsLookup.FindAsync(query, cancellationToken).ConfigureAwait(false);
+            var parsed = new List<CandidateLyrics>();
+            foreach (var candidate in candidates)
             {
-                parsed.Add(new CandidateLyrics(candidate, items));
+                var items = ParseCandidateLines(candidate);
+                if (items.Count >= 3)
+                {
+                    parsed.Add(new CandidateLyrics(candidate, items));
+                }
+            }
+
+            if (parsed.Count < 2)
+            {
+                return ReturnCached(videoKey, songKey, cached, cachedResult);
+            }
+
+            consensuses = BuildConsensusCandidates(parsed);
+        }
+        catch (Exception) when (cachedResult != null && !cancellationToken.IsCancellationRequested)
+        {
+            return ReturnCached(videoKey, songKey, cached, cachedResult);
+        }
+
+        Consensus? chosen = null;
+        CalibrationResult? chosenResult = null;
+        var chosenScore = double.NegativeInfinity;
+        foreach (var consensus in consensuses)
+        {
+            var candidateResult = UseOfficialLyrics(
+                aiItems,
+                consensus.Lines,
+                consensus.Sources,
+                consensus.Candidate.Title,
+                consensus.Candidate.Artist,
+                false);
+            if (candidateResult == null)
+            {
+                continue;
+            }
+
+            // 有字幕时直接以字幕整体相似度判定版本；现场/翻唱版小幅降权，
+            // 视频本身就是现场版时仍可靠相似度胜出。
+            var score = VersionSimilarity(
+                    aiItems,
+                    consensus.Lines,
+                    consensus.Candidate.Title,
+                    consensus.Candidate.Artist)
+                - (IsVariantCandidate(consensus.Candidate) ? VariantConsensusPenalty : 0);
+            if (score > chosenScore)
+            {
+                chosenScore = score;
+                chosen = consensus;
+                chosenResult = candidateResult;
             }
         }
 
-        if (parsed.Count < 2)
+        if (chosen == null || chosenResult == null)
         {
-            return null;
+            return ReturnCached(videoKey, songKey, cached, cachedResult);
         }
 
-        var consensus = BuildConsensus(parsed);
-        if (consensus == null)
+        // 缓存版本只有明显更差时才替换，避免同分版本来回换。
+        if (cachedResult != null
+            && chosenScore < cachedScore + CacheImprovementMargin)
         {
-            return null;
-        }
-
-        var result = UseOfficialLyrics(
-            aiItems,
-            consensus.Lines,
-            consensus.Sources,
-            consensus.Candidate.Title,
-            consensus.Candidate.Artist,
-            false);
-        if (result == null)
-        {
-            return null;
+            return ReturnCached(videoKey, songKey, cached, cachedResult);
         }
 
         if (songKey != null)
         {
-            var cacheLines = new List<LyricsCacheLine>(consensus.Lines.Count);
-            foreach (var line in consensus.Lines)
+            var cacheLines = new List<LyricsCacheLine>(chosen.Lines.Count);
+            foreach (var line in chosen.Lines)
             {
                 cacheLines.Add(new LyricsCacheLine(line.Raw, line.Time));
             }
@@ -173,13 +229,59 @@ public static class OnlineLyricsCalibrator
             LyricsCache.Store(
                 videoKey,
                 songKey,
-                consensus.Candidate,
-                consensus.Sources,
+                chosen.Candidate,
+                chosen.Sources,
                 cacheLines,
-                consensus.Duration);
+                chosen.Duration);
         }
 
-        return result;
+        return chosenResult;
+    }
+
+    private static CalibrationResult? ReturnCached(
+        string? videoKey,
+        string? songKey,
+        CachedLyrics? cached,
+        CalibrationResult? cachedResult)
+    {
+        if (cached != null && cachedResult != null)
+        {
+            LyricsCache.Link(videoKey, songKey, cached);
+        }
+
+        return cachedResult;
+    }
+
+    // 版本判定用整段歌词的编辑距离：AI 字幕按停顿切行，和官方断行天然
+    // 不同，逐行相似度会把正确版本压到 0.8 左右，整段比对则能清楚分开
+    // 录音室版和现场版。
+    private static double VersionSimilarity(
+        IReadOnlyList<LineItem> ai,
+        IReadOnlyList<LineItem> official,
+        string title,
+        string artist)
+    {
+        var titleNorm = LyricsText.Normalize(title);
+        var artistNorm = LyricsText.Normalize(artist);
+        var aiBuilder = new StringBuilder();
+        foreach (var line in ai)
+        {
+            if (!IsCreditLine(line.Raw, line.Norm, titleNorm, artistNorm))
+            {
+                aiBuilder.Append(line.Norm);
+            }
+        }
+
+        var officialBuilder = new StringBuilder();
+        foreach (var line in official)
+        {
+            if (!IsCreditLine(line.Raw, line.Norm, titleNorm, artistNorm))
+            {
+                officialBuilder.Append(line.Norm);
+            }
+        }
+
+        return LyricsText.Similarity(aiBuilder.ToString(), officialBuilder.ToString());
     }
 
     public static async Task<OnlineConsensus?> FetchConsensusAsync(
@@ -1902,7 +2004,9 @@ public static class OnlineLyricsCalibrator
         return result;
     }
 
-    private static Consensus? BuildConsensus(List<CandidateLyrics> parsed)
+    private sealed record AgreementState(Alignment?[,] Alignments, double[,] Agreement, string[] SungTexts);
+
+    private static AgreementState ComputeAgreement(List<CandidateLyrics> parsed)
     {
         var count = parsed.Count;
         var alignments = new Alignment?[count, count];
@@ -1930,6 +2034,69 @@ public static class OnlineLyricsCalibrator
             }
         }
 
+        return new AgreementState(alignments, agreement, sungTexts);
+    }
+
+    // 现场/翻唱版的歌词断行和结构与录音室版差别很大，作为候选基准时降权，
+    // 避免它们凭“互相一致”挤掉与视频更吻合的录音室版本。
+    private static bool IsVariantSource(string? title, string? album)
+    {
+        return VariantMarker.IsMatch(title ?? "")
+            || VariantMarker.IsMatch(album ?? "");
+    }
+
+    private static bool IsVariantCandidate(LyricCandidate candidate)
+    {
+        return IsVariantSource(candidate.Title, candidate.Album);
+    }
+
+    private static Consensus? BuildConsensus(List<CandidateLyrics> parsed)
+    {
+        var state = ComputeAgreement(parsed);
+        var medoid = PickMedoid(parsed, state.Agreement);
+        return medoid < 0 ? null : BuildConsensusForMedoid(parsed, state, medoid);
+    }
+
+    private static List<Consensus> BuildConsensusCandidates(List<CandidateLyrics> parsed)
+    {
+        var state = ComputeAgreement(parsed);
+        var results = new List<Consensus>();
+        for (var medoid = 0; medoid < parsed.Count; medoid++)
+        {
+            var hasPeer = false;
+            for (var j = 0; j < parsed.Count; j++)
+            {
+                if (j != medoid && state.Agreement[medoid, j] >= SourceAgreementFloor)
+                {
+                    hasPeer = true;
+                    break;
+                }
+            }
+
+            if (!hasPeer)
+            {
+                continue;
+            }
+
+            var consensus = BuildConsensusForMedoid(parsed, state, medoid);
+            if (consensus != null)
+            {
+                results.Add(consensus);
+            }
+        }
+
+        return results;
+    }
+
+    private static int PickMedoid(List<CandidateLyrics> parsed, double[,] agreement)
+    {
+        var count = parsed.Count;
+        var weights = new double[count];
+        for (var i = 0; i < count; i++)
+        {
+            weights[i] = IsVariantCandidate(parsed[i].Candidate) ? VariantSourceWeight : 1.0;
+        }
+
         var medoid = -1;
         var medoidScore = 0.0;
         for (var i = 0; i < count; i++)
@@ -1938,10 +2105,11 @@ public static class OnlineLyricsCalibrator
             for (var j = 0; j < count; j++)
             {
                 // 一致性未达门槛的来源（如繁简写法不同）不能参与基准评选，
-                // 否则会把行切分更粗的来源推成基准。
+                // 否则会把行切分更粗的来源推成基准。现场/翻唱版整组降权，
+                // 否则它们只要互相印证就能把录音室版挤出基准。
                 if (i != j && agreement[i, j] >= SourceAgreementFloor)
                 {
-                    total += agreement[i, j];
+                    total += agreement[i, j] * Math.Min(weights[i], weights[j]);
                 }
             }
 
@@ -1952,10 +2120,18 @@ public static class OnlineLyricsCalibrator
             }
         }
 
-        if (medoid < 0)
-        {
-            return null;
-        }
+        return medoid;
+    }
+
+    private static Consensus? BuildConsensusForMedoid(
+        List<CandidateLyrics> parsed,
+        AgreementState state,
+        int medoid)
+    {
+        var alignments = state.Alignments;
+        var agreement = state.Agreement;
+        var sungTexts = state.SungTexts;
+        var count = parsed.Count;
 
         var cohort = new List<int> { medoid };
         for (var j = 0; j < count; j++)

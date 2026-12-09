@@ -20,7 +20,7 @@ public sealed record CachedLyrics(
 public static class LyricsCache
 {
     // 共识算法（文本或行时间）或缓存内容结构变化后旧缓存会过期，提升版本使旧索引失效并重新生成。
-    private const int CurrentVersion = 9;
+    private const int CurrentVersion = 10;
 
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions JsonOptions = new()

@@ -23,7 +23,12 @@ public sealed class CdpSession : IDisposable
 
     public int Port { get; }
 
-    public static async Task<CdpSession?> ConnectAsync(int port, CancellationToken cancellationToken)
+    public static Task<CdpSession?> ConnectAsync(int port, CancellationToken cancellationToken)
+    {
+        return ConnectAsync(port, "bilipc.bilibili.com/player", cancellationToken);
+    }
+
+    public static async Task<CdpSession?> ConnectAsync(int port, string targetUrlContains, CancellationToken cancellationToken)
     {
         try
         {
@@ -63,7 +68,7 @@ public sealed class CdpSession : IDisposable
 
                 var url = urlElement.GetString();
                 if (string.IsNullOrWhiteSpace(url)
-                    || !url.Contains("bilipc.bilibili.com/player", StringComparison.OrdinalIgnoreCase))
+                    || !url.Contains(targetUrlContains, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
