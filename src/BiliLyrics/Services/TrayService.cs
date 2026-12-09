@@ -104,6 +104,14 @@ public sealed class TrayService : IDisposable
         {
         }
 
+        try
+        {
+            _menu.Dispose();
+        }
+        catch
+        {
+        }
+
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
     }
