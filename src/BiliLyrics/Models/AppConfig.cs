@@ -12,9 +12,13 @@ public sealed class AppConfig
 
     public string DisplayMode { get; set; } = "double";
 
-    public string Theme { get; set; } = "classic";
+    public string Theme { get; set; } = "borderless";
 
     public int OverlayBackgroundOpacity { get; set; }
+
+    public bool BackgroundOpacityCustomized { get; set; }
+
+    public string StrokeLevel { get; set; } = "thin";
 
     public string LyricsFontFamily { get; set; } = "Microsoft YaHei UI";
 
@@ -28,6 +32,8 @@ public sealed class AppConfig
 
     public int TimeOffsetMs { get; set; }
 
+    public Dictionary<string, int> VideoOffsets { get; set; } = new(StringComparer.Ordinal);
+
     public double? OverlayLeft { get; set; }
 
     public double? OverlayTop { get; set; }
@@ -37,4 +43,14 @@ public sealed class AppConfig
     public double? OverlayHeight { get; set; } = 170;
 
     public bool OverlayAutoHeight { get; set; } = true;
+
+    public bool FadeOnHover { get; set; } = true;
+
+    public string AppThemeMode { get; set; } = "system";
+
+    public bool ReduceMotion { get; set; }
+
+    public bool AutoCheckUpdates { get; set; } = true;
+
+    public string? SkippedUpdateVersion { get; set; }
 }

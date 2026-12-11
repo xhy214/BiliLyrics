@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using BiliLyrics.Models;
 using BiliLyrics.Presentation;
@@ -27,7 +28,7 @@ public partial class OverlayWindow : Window
     private const double SnapThreshold = 12;
     private static readonly IntPtr HwndTopmost = new(-1);
 
-    private static readonly LyricLine PlaceholderCurrent = new(0, 4, "拖动歌词框移动位置");
+    private static readonly LyricLine PlaceholderCurrent = new(0, 4, "拖动歌词框调整位置");
     private static readonly LyricLine PlaceholderNext = new(0, 4, "完成后点击“完成调整”");
 
     private readonly ConfigService _config;
@@ -46,6 +47,7 @@ public partial class OverlayWindow : Window
     private bool _interactive;
     private bool _placeholderShown;
     private bool _closing;
+    private bool _cursorHoverFaded;
     private int _hideVersion;
     private long _topmostReassertAt;
     private bool _dragging;
@@ -87,28 +89,82 @@ public partial class OverlayWindow : Window
 
     public void ApplySettings()
     {
-        UpdatePanelAppearance();
-        var textBrush = CreateBrush(_config.Config.LyricsTextColor);
-        CurrentBase.Foreground = textBrush;
-        NextText.Foreground = textBrush;
-        CurrentHighlight.Foreground = CreateBrush(_config.Config.LyricsHighlightColor);
+        var theme = LyricsThemes.Get(_config.Config.Theme);
+        UpdatePanelAppearance(theme);
+
+        var textBrush = CreateBrush(_config.Config.LyricsTextColor, theme.RecommendedTextColor);
+        var highlightBrush = CreateHighlightBrush(_config.Config.LyricsHighlightColor, theme);
 
         var fontName = string.IsNullOrWhiteSpace(_config.Config.LyricsFontFamily)
             ? "Microsoft YaHei UI"
             : _config.Config.LyricsFontFamily;
         var fontFamily = new FontFamily(fontName);
         var fontSize = Math.Clamp(_config.Config.LyricsFontSize, 12, 120);
+        var nextFontSize = Math.Max(12, Math.Round(fontSize * 0.78));
         var weight = FontWeight.FromOpenTypeWeight(Math.Clamp(_config.Config.LyricsFontWeight, 100, 900));
 
+        var strokeLevel = string.IsNullOrWhiteSpace(_config.Config.StrokeLevel)
+            ? theme.DefaultStrokeLevel
+            : _config.Config.StrokeLevel;
+        var strokeWidth = LyricsThemes.ResolveStrokeWidth(strokeLevel, fontSize);
+        var nextStrokeWidth = LyricsThemes.ResolveStrokeWidth(strokeLevel, nextFontSize);
+        var strokeBrush = strokeWidth > 0 ? CreateBrush(theme.StrokeColor, "#CC000000") : Brushes.Transparent;
+
+        CurrentBase.Fill = textBrush;
+        CurrentBase.Stroke = strokeBrush;
+        CurrentBase.StrokeThickness = strokeWidth;
         CurrentBase.FontFamily = fontFamily;
         CurrentBase.FontSize = fontSize;
         CurrentBase.FontWeight = weight;
+
+        CurrentHighlight.Fill = highlightBrush;
+        CurrentHighlight.Stroke = strokeBrush;
+        CurrentHighlight.StrokeThickness = strokeWidth;
         CurrentHighlight.FontFamily = fontFamily;
         CurrentHighlight.FontSize = fontSize;
         CurrentHighlight.FontWeight = weight;
+
+        NextText.Fill = textBrush;
+        NextText.Stroke = strokeBrush;
+        NextText.StrokeThickness = nextStrokeWidth;
         NextText.FontFamily = fontFamily;
-        NextText.FontSize = Math.Max(12, fontSize * 0.7);
+        NextText.FontSize = nextFontSize;
         NextText.FontWeight = weight;
+
+        if (!string.IsNullOrWhiteSpace(theme.GlowColor) && theme.GlowOpacity > 0)
+        {
+            var glowColor = ParseColor(theme.GlowColor, Colors.Black);
+            var blur = string.Equals(theme.Id, "neon", StringComparison.OrdinalIgnoreCase) ? 14 : 6;
+            CurrentBase.Effect = new DropShadowEffect
+            {
+                Color = glowColor,
+                BlurRadius = blur,
+                ShadowDepth = 0,
+                Opacity = theme.GlowOpacity,
+            };
+            NextText.Effect = new DropShadowEffect
+            {
+                Color = glowColor,
+                BlurRadius = Math.Max(4, blur - 2),
+                ShadowDepth = 0,
+                Opacity = theme.GlowOpacity * 0.7,
+            };
+            CurrentHighlight.Effect = string.Equals(theme.Id, "neon", StringComparison.OrdinalIgnoreCase)
+                ? new DropShadowEffect
+                {
+                    Color = ParseColor(_config.Config.LyricsHighlightColor, Colors.HotPink),
+                    BlurRadius = 12,
+                    ShadowDepth = 0,
+                    Opacity = 0.6,
+                }
+                : null;
+        }
+        else
+        {
+            CurrentBase.Effect = null;
+            NextText.Effect = null;
+            CurrentHighlight.Effect = null;
+        }
 
         if (_displayedCurrent != null)
         {
@@ -120,17 +176,25 @@ public partial class OverlayWindow : Window
         {
             NextText.Text = _displayedNext.Text;
         }
+
+        if (!_config.Config.FadeOnHover && _cursorHoverFaded)
+        {
+            SetHoverFaded(false);
+        }
     }
 
-    private void UpdatePanelAppearance()
+    private void UpdatePanelAppearance(LyricsTheme? themeOverride = null)
     {
-        var theme = LyricsThemes.Get(_config.Config.Theme);
-        var opacity = Math.Clamp(_config.Config.OverlayBackgroundOpacity, 0, 100) / 100.0;
+        var theme = themeOverride ?? LyricsThemes.Get(_config.Config.Theme);
+        var configuredOpacity = _config.Config.BackgroundOpacityCustomized
+            ? _config.Config.OverlayBackgroundOpacity
+            : theme.DefaultOpacity;
+        var opacity = Math.Clamp(configuredOpacity, 0, 100) / 100.0;
 
         // 调整位置时必须有可见的底框，否则全透明时用户看不到歌词框边界。
         if (_adjusting)
         {
-            opacity = Math.Max(opacity, 0.45);
+            opacity = Math.Max(opacity, 0.5);
         }
 
         if (opacity <= 0)
@@ -141,14 +205,15 @@ public partial class OverlayWindow : Window
         }
 
         Panel.Background = CreateAlphaBrush(theme.PanelColor, opacity);
-        Panel.BorderBrush = CreateAlphaBrush(theme.BorderColor, opacity);
-        Panel.BorderThickness = theme.HasPanel ? new Thickness(1) : new Thickness(0);
+        Panel.BorderBrush = CreateAlphaBrush(theme.BorderColor, Math.Min(1.0, opacity + 0.15));
+        Panel.BorderThickness = theme.HasPanel || _adjusting ? new Thickness(1) : new Thickness(0);
     }
 
     public void BeginAdjustment()
     {
         _adjusting = true;
         _interactive = true;
+        SetHoverFaded(false);
         UpdatePanelAppearance();
         _hideVersion++;
         _windowVisible = true;
@@ -167,6 +232,8 @@ public partial class OverlayWindow : Window
         Root.Opacity = 1;
         CurrentHost.BeginAnimation(OpacityProperty, null);
         CurrentHost.Opacity = 1;
+        CurrentShift.BeginAnimation(TranslateTransform.YProperty, null);
+        CurrentShift.Y = 0;
 
         SetInteractive(true);
         EnsureTopmost();
@@ -267,7 +334,47 @@ public partial class OverlayWindow : Window
             EnsureTopmost();
         }
 
+        UpdateHoverFade();
         UpdateContent(state);
+    }
+
+    private void UpdateHoverFade()
+    {
+        if (_adjusting || !_config.Config.FadeOnHover || !IsVisible)
+        {
+            if (_cursorHoverFaded)
+            {
+                SetHoverFaded(false);
+            }
+            return;
+        }
+
+        var scale = ScreenGeometry.GetDpiScale(this);
+        if (!GetCursorPos(out var native))
+        {
+            return;
+        }
+
+        var cx = native.X / scale;
+        var cy = native.Y / scale;
+        const double pad = 10;
+        var inside = cx >= Left - pad
+            && cx <= Left + ActualWidth + pad
+            && cy >= Top - pad
+            && cy <= Top + ActualHeight + pad;
+
+        if (inside != _cursorHoverFaded)
+        {
+            SetHoverFaded(inside);
+        }
+    }
+
+    private void SetHoverFaded(bool faded)
+    {
+        _cursorHoverFaded = faded;
+        var target = faded ? 0.16 : 1.0;
+        var duration = _config.Config.ReduceMotion ? TimeSpan.FromMilliseconds(40) : TimeSpan.FromMilliseconds(160);
+        HoverFadeHost.BeginAnimation(OpacityProperty, new DoubleAnimation(target, duration));
     }
 
     private void UpdateContent(LyricsRenderState state)
@@ -325,8 +432,6 @@ public partial class OverlayWindow : Window
         }
     }
 
-    // 时间轴模式下列的 Duration 是到下一行的间隔，间奏时可能长达数十秒；
-    // 高亮铺完的时长按文本长度估计，避免唱完很久高亮还在慢慢爬。
     private static double GetHighlightDuration(LyricLine line)
     {
         var length = 0;
@@ -360,8 +465,9 @@ public partial class OverlayWindow : Window
 
         _fading = true;
         CurrentHighlight.Visibility = Visibility.Collapsed;
+        var reduceMotion = _config.Config.ReduceMotion;
 
-        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(110));
+        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
         fadeOut.Completed += (_, _) =>
         {
             if (_closing)
@@ -370,9 +476,27 @@ public partial class OverlayWindow : Window
             }
 
             ApplyLineTexts();
-            var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190));
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
+            {
+                EasingFunction = ease,
+            };
             fadeIn.Completed += (_, _) => _fading = false;
             CurrentHost.BeginAnimation(OpacityProperty, fadeIn);
+
+            if (!reduceMotion)
+            {
+                var slideIn = new DoubleAnimation(7, 0, TimeSpan.FromMilliseconds(210))
+                {
+                    EasingFunction = ease,
+                };
+                CurrentShift.BeginAnimation(TranslateTransform.YProperty, slideIn);
+            }
+            else
+            {
+                CurrentShift.BeginAnimation(TranslateTransform.YProperty, null);
+                CurrentShift.Y = 0;
+            }
         };
 
         CurrentHost.BeginAnimation(OpacityProperty, fadeOut);
@@ -410,18 +534,23 @@ public partial class OverlayWindow : Window
         _pendingCurrent = null;
         _pendingNext = null;
         _fading = false;
+        _cursorHoverFaded = false;
 
         if (!IsVisible)
         {
             Show();
         }
 
+        HoverFadeHost.BeginAnimation(OpacityProperty, null);
+        HoverFadeHost.Opacity = 1;
         CurrentHost.BeginAnimation(OpacityProperty, null);
         CurrentHost.Opacity = 1;
+        CurrentShift.BeginAnimation(TranslateTransform.YProperty, null);
+        CurrentShift.Y = 0;
 
         Root.BeginAnimation(OpacityProperty, null);
         Root.Opacity = 0;
-        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
 
         ApplyWindowStyles(clickThrough: !_adjusting);
         EnsureTopmost();
@@ -436,7 +565,8 @@ public partial class OverlayWindow : Window
             return;
         }
 
-        var animation = new DoubleAnimation(Root.Opacity, 0, TimeSpan.FromMilliseconds(140));
+        // 暂停或切换时用 380ms 柔和淡出，避免画面闪烁
+        var animation = new DoubleAnimation(Root.Opacity, 0, TimeSpan.FromMilliseconds(380));
         animation.Completed += (_, _) =>
         {
             if (_closing)
@@ -714,35 +844,50 @@ public partial class OverlayWindow : Window
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
-    private static SolidColorBrush CreateBrush(string? hex)
+    private static MediaColor ParseColor(string? hex, MediaColor fallback)
     {
         try
         {
-            var color = (MediaColor)MediaColorConverter.ConvertFromString(hex ?? "#FFFFFF");
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            return brush;
+            return (MediaColor)MediaColorConverter.ConvertFromString(hex ?? "");
         }
         catch
         {
-            return Brushes.White;
+            return fallback;
         }
+    }
+
+    private static SolidColorBrush CreateBrush(string? hex, string fallbackHex = "#FFFFFF")
+    {
+        var color = ParseColor(hex, ParseColor(fallbackHex, Colors.White));
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    public static Brush CreateHighlightBrush(string? selectedHex, LyricsTheme theme)
+    {
+        var start = ParseColor(selectedHex, ParseColor(theme.RecommendedHighlightColor, Colors.HotPink));
+        if (!string.IsNullOrWhiteSpace(theme.HighlightGradientEnd)
+            && string.Equals(selectedHex, theme.RecommendedHighlightColor, StringComparison.OrdinalIgnoreCase))
+        {
+            var end = ParseColor(theme.HighlightGradientEnd, start);
+            var gradient = new LinearGradientBrush(start, end, new Point(0, 0.5), new Point(1, 0.5));
+            gradient.Freeze();
+            return gradient;
+        }
+
+        var brush = new SolidColorBrush(start);
+        brush.Freeze();
+        return brush;
     }
 
     private static SolidColorBrush CreateAlphaBrush(string? hex, double alphaScale)
     {
-        try
-        {
-            var color = (MediaColor)MediaColorConverter.ConvertFromString(hex ?? "#000000");
-            var alpha = (byte)Math.Round(Math.Clamp(alphaScale, 0, 1) * color.A);
-            var brush = new SolidColorBrush(MediaColor.FromArgb(alpha, color.R, color.G, color.B));
-            brush.Freeze();
-            return brush;
-        }
-        catch
-        {
-            return new SolidColorBrush(Colors.Transparent);
-        }
+        var color = ParseColor(hex, Colors.Black);
+        var alpha = (byte)Math.Round(Math.Clamp(alphaScale, 0, 1) * color.A);
+        var brush = new SolidColorBrush(MediaColor.FromArgb(alpha, color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
     }
 
     [StructLayout(LayoutKind.Sequential)]

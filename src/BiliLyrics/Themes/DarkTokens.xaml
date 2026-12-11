@@ -1,0 +1,22 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="SurfacePageBrush" Color="#181A1F" />
+    <SolidColorBrush x:Key="SurfaceSidebarBrush" Color="#1E2026" />
+    <SolidColorBrush x:Key="SurfaceCardBrush" Color="#23262E" />
+    <SolidColorBrush x:Key="SurfaceCardHoverBrush" Color="#2A2E38" />
+    <SolidColorBrush x:Key="SurfaceControlBrush" Color="#2D313B" />
+    <SolidColorBrush x:Key="SurfaceControlHoverBrush" Color="#373C48" />
+    <SolidColorBrush x:Key="SurfaceBorderBrush" Color="#323744" />
+    <SolidColorBrush x:Key="SurfaceBorderSubtleBrush" Color="#2A2E38" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#1A3A4F" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#38BDF8" />
+    <SolidColorBrush x:Key="TraySurfaceBrush" Color="#26282E" />
+    <SolidColorBrush x:Key="TrayBorderBrush" Color="#363942" />
+    <SolidColorBrush x:Key="TrayTextBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="TrayMutedBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="TrayHoverBrush" Color="#353842" />
+    <SolidColorBrush x:Key="TraySeparatorBrush" Color="#323640" />
+</ResourceDictionary>

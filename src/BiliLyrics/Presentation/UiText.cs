@@ -9,6 +9,8 @@ public sealed record StatusView(
     string Accent,
     bool ActionEnabled);
 
+public sealed record SourceBadge(string Label, string Accent);
+
 public static class UiText
 {
     public static StatusView Describe(ClientSnapshot snapshot)
@@ -16,7 +18,7 @@ public static class UiText
         return snapshot.State switch
         {
             ClientState.Connected => new StatusView(
-                "歌词连接已开启",
+                "已连接哔哩哔哩",
                 string.Empty,
                 "已连接",
                 "#22C55E",
@@ -49,18 +51,57 @@ public static class UiText
     {
         return status switch
         {
-            LyricsStatus.WaitingForPlayer => "正在等待 B 站播放",
-            LyricsStatus.Loading => "正在读取歌词…",
+            LyricsStatus.WaitingForPlayer => "等待 B 站播放视频",
+            LyricsStatus.Loading => "正在匹配歌词…",
             LyricsStatus.NoSubtitles => "当前视频没有可用字幕或歌词",
             LyricsStatus.SubtitleError => "暂时无法读取当前视频字幕",
             LyricsStatus.Paused => "播放已暂停",
             LyricsStatus.Ended => "播放已结束",
-            LyricsStatus.ClientForeground => "B 站正在前台，歌词已隐藏",
-            LyricsStatus.MainWindowOpen => "主窗口打开时歌词会隐藏",
-            LyricsStatus.WaitingForLyrics => "正在等待歌词开始",
+            LyricsStatus.ClientForeground => "B 站正在前台，切到其他窗口后显示歌词",
+            LyricsStatus.MainWindowOpen => "正在显示歌词",
+            LyricsStatus.WaitingForLyrics => "等待歌词开始",
             LyricsStatus.Showing => "正在显示歌词",
             LyricsStatus.Adjusting => "正在调整歌词位置",
+            LyricsStatus.HiddenManually => "桌面歌词已手动隐藏",
             _ => "尚未连接 B 站",
         };
+    }
+
+    public static SourceBadge DescribeSource(LyricsSourceKind kind, int sourceCount)
+    {
+        return kind switch
+        {
+            LyricsSourceKind.CcSubtitle => new SourceBadge("UP 主字幕", "#22C55E"),
+            LyricsSourceKind.OnlineConsensus when sourceCount >= 2 => new SourceBadge($"网络歌词 · {sourceCount} 源一致", "#00AEEC"),
+            LyricsSourceKind.OnlineConsensus => new SourceBadge("网络歌词", "#00AEEC"),
+            LyricsSourceKind.AiSubtitle => new SourceBadge("B 站自动字幕", "#64748B"),
+            _ => new SourceBadge("暂无歌词", "#94A3B8"),
+        };
+    }
+
+    public static string FormatOffset(int offsetMs)
+    {
+        if (offsetMs == 0)
+        {
+            return "无偏移";
+        }
+
+        var seconds = Math.Abs(offsetMs) / 1000.0;
+        return offsetMs > 0
+            ? $"歌词提前 {seconds:0.0#} 秒"
+            : $"歌词延后 {seconds:0.0#} 秒";
+    }
+
+    public static string FormatTime(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0)
+        {
+            return "00:00";
+        }
+
+        var total = (int)Math.Floor(seconds);
+        var mins = total / 60;
+        var secs = total % 60;
+        return $"{mins:00}:{secs:00}";
     }
 }

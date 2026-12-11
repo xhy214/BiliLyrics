@@ -1,10 +1,12 @@
-using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
+using BiliLyrics.Models;
+using Wpf.Ui.Controls;
+using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace BiliLyrics.Presentation;
 
@@ -38,13 +40,50 @@ public partial class TrayMenu : ContextMenu, IDisposable
 
     public event Action? ExitRequested;
 
-    public void Apply(StatusView view, bool showAction)
+    public event Action? ToggleHideRequested;
+
+    public event Action? AdjustRequested;
+
+    public event Action<string>? DisplayModeRequested;
+
+    public event Action<int>? OffsetNudgeRequested;
+
+    public void Apply(
+        StatusView view,
+        bool showAction,
+        NowPlayingInfo? nowPlaying,
+        bool manualHidden,
+        string displayMode)
     {
-        StatusText.Text = view.Title;
+        if (!showAction && nowPlaying != null && nowPlaying.HasVideo)
+        {
+            var title = !string.IsNullOrWhiteSpace(nowPlaying.SongTitle)
+                ? nowPlaying.SongTitle
+                : nowPlaying.RawTitle ?? view.Title;
+            StatusText.Text = !string.IsNullOrWhiteSpace(nowPlaying.Artist)
+                ? $"{title} – {nowPlaying.Artist}"
+                : title;
+            var badge = UiText.DescribeSource(nowPlaying.SourceKind, nowPlaying.ConsensusSourceCount);
+            StatusSubText.Text = badge.Label;
+            StatusSubText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            StatusText.Text = view.Title;
+            StatusSubText.Visibility = Visibility.Collapsed;
+        }
+
         StatusDot.Fill = new SolidColorBrush(ParseColor(view.Accent));
         ActionItem.Header = view.Action;
         ActionItem.Visibility = showAction ? Visibility.Visible : Visibility.Collapsed;
         ActionItem.IsEnabled = view.ActionEnabled;
+
+        ToggleHideItem.Header = manualHidden ? "显示桌面歌词" : "隐藏桌面歌词";
+        ToggleHideGlyph.Symbol = manualHidden ? SymbolRegular.Eye24 : SymbolRegular.EyeOff24;
+
+        ModeSingleItem.IsChecked = string.Equals(displayMode, "single", StringComparison.OrdinalIgnoreCase);
+        ModeKaraokeItem.IsChecked = string.Equals(displayMode, "karaoke", StringComparison.OrdinalIgnoreCase);
+        ModeDoubleItem.IsChecked = !ModeSingleItem.IsChecked && !ModeKaraokeItem.IsChecked;
     }
 
     public void ShowAtCursor()
@@ -161,19 +200,30 @@ public partial class TrayMenu : ContextMenu, IDisposable
         }
     }
 
-    private void OnActionClick(object sender, RoutedEventArgs e)
+    private void OnActionClick(object sender, RoutedEventArgs e) => ActionRequested?.Invoke();
+
+    private void OnShowClick(object sender, RoutedEventArgs e) => ShowRequested?.Invoke();
+
+    private void OnExitClick(object sender, RoutedEventArgs e) => ExitRequested?.Invoke();
+
+    private void OnToggleHideClick(object sender, RoutedEventArgs e) => ToggleHideRequested?.Invoke();
+
+    private void OnAdjustClick(object sender, RoutedEventArgs e) => AdjustRequested?.Invoke();
+
+    private void OnModeClick(object sender, RoutedEventArgs e)
     {
-        ActionRequested?.Invoke();
+        if (sender is MenuItem { Tag: string mode })
+        {
+            DisplayModeRequested?.Invoke(mode);
+        }
     }
 
-    private void OnShowClick(object sender, RoutedEventArgs e)
+    private void OnOffsetClick(object sender, RoutedEventArgs e)
     {
-        ShowRequested?.Invoke();
-    }
-
-    private void OnExitClick(object sender, RoutedEventArgs e)
-    {
-        ExitRequested?.Invoke();
+        if (sender is MenuItem { Tag: string raw } && int.TryParse(raw, out var delta))
+        {
+            OffsetNudgeRequested?.Invoke(delta);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -4,38 +4,50 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BiliLyrics.Models;
 using BiliLyrics.Presentation;
 using BiliLyrics.Services;
+using Wpf.Ui.Controls;
 using MediaColor = System.Windows.Media.Color;
 using MediaColorConverter = System.Windows.Media.ColorConverter;
 using WpfMessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using TextBlock = System.Windows.Controls.TextBlock;
+using Button = System.Windows.Controls.Button;
 
 namespace BiliLyrics;
 
-public partial class MainWindow : Window
+public partial class MainWindow : FluentWindow
 {
     private static readonly string[] TextColorPalette =
     {
-        "#EEEEEE", "#FFE7B3", "#FBD3CB", "#FDD1EA",
-        "#E2DDFE", "#C2E6FF", "#B6ECF7", "#E3F7BA",
+        "#FFFFFF", "#F8FAFC", "#FFE7B3", "#FBD3CB",
+        "#FDD1EA", "#C2E6FF", "#B6ECF7", "#1E293B",
     };
 
     private static readonly string[] HighlightColorPalette =
     {
-        "#F5E147", "#FFA057", "#FF9592", "#FF8DCC",
-        "#BAA7FF", "#70B8FF", "#4CCCE6", "#3DD68C",
+        "#FB7299", "#00AEEC", "#38BDF8", "#FDE047",
+        "#FFA057", "#FF6EC7", "#A78BFA", "#3DD68C",
     };
 
     private static readonly string[] PreferredFontNames =
     {
         "Microsoft YaHei UI",
         "Microsoft YaHei",
+        "HarmonyOS Sans SC",
+        "MiSans",
+        "Source Han Sans SC",
+        "Noto Sans SC",
+        "PingFang SC",
         "DengXian",
         "SimHei",
-        "SimSun",
         "KaiTi",
+        "SimSun",
         "FangSong",
     };
 
@@ -47,21 +59,21 @@ public partial class MainWindow : Window
         new("xlarge", 56, 700),
     };
 
-    private const double HomeWindowWidth = 500;
-    private const double SettingsWindowWidth = 840;
-
     private readonly ConfigService _config;
     private readonly StartupService _startup;
     private readonly BilibiliClientService _client;
     private readonly LyricsController _lyrics;
     private readonly OverlayWindow _overlay;
+    private readonly UpdateService _updater;
     private readonly DispatcherTimer _saveTimer;
+    private readonly DispatcherTimer _uiTimer;
+    private readonly DispatcherTimer _toastTimer;
     private readonly RectangleGeometry _previewHighlightClip = new(new Rect(0, 0, 0, 0));
-    private readonly RectangleGeometry _previewStageClip = new(new Rect(0, 0, 0, 0), 12, 12);
-    private readonly DispatcherTimer _previewTimer;
+    private readonly Dictionary<string, Border> _themeCards = new(StringComparer.OrdinalIgnoreCase);
 
     private long _previewStartedAt;
-
+    private string? _loadedCoverUrl;
+    private UpdateInfo? _latestUpdate;
     private bool _actionRunning;
     private bool _exitAllowed;
     private bool _suppressSettings;
@@ -73,13 +85,15 @@ public partial class MainWindow : Window
         StartupService startup,
         BilibiliClientService client,
         LyricsController lyrics,
-        OverlayWindow overlay)
+        OverlayWindow overlay,
+        UpdateService updater)
     {
         _config = config;
         _startup = startup;
         _client = client;
         _lyrics = lyrics;
         _overlay = overlay;
+        _updater = updater;
 
         _saveTimer = new DispatcherTimer
         {
@@ -89,45 +103,95 @@ public partial class MainWindow : Window
         {
             _saveTimer.Stop();
             _config.Save();
+            ShowSavedToast("已自动保存");
+        };
+
+        _toastTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(1400),
+        };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            SavedToast.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));
         };
 
         InitializeComponent();
 
-        PreviewLight.IsChecked = true;
-
         PreviewCurrentHighlight.Clip = _previewHighlightClip;
-        PreviewStage.Clip = _previewStageClip;
-        PreviewStage.SizeChanged += OnPreviewStageSizeChanged;
-        PreviewSection.SizeChanged += OnPreviewSectionSizeChanged;
-        _previewTimer = new DispatcherTimer(DispatcherPriority.Render)
+
+        _uiTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(50),
+            Interval = TimeSpan.FromMilliseconds(60),
         };
-        _previewTimer.Tick += OnPreviewTick;
+        _uiTimer.Tick += OnUiTick;
 
         Loaded += OnLoaded;
-        SizeChanged += OnWindowSizeChanged;
+        IsVisibleChanged += (_, _) => UpdateUiTimer();
 
         _suppressSettings = true;
+        BuildThemeCards();
         LoadSettingsUi();
         _suppressSettings = false;
 
         _client.StateChanged += OnClientStateChanged;
         _lyrics.StatusChanged += OnLyricsStatusChanged;
+        _lyrics.NowPlayingChanged += OnNowPlayingChanged;
 
+        AboutVersionText.Text = UpdateService.CurrentVersionText;
+        DataDirText.Text = AppPaths.DataDirectory;
+
+        CheckStorageHealth();
         UpdateSnapshot(_client.Current);
         UpdateLyricsStatus(_lyrics.Status);
-        UpdatePreview();
+        UpdateNowPlayingUi(_lyrics.GetNowPlaying());
+        UpdatePreviewStageBackdrop();
+        UpdatePreviewAppearance();
+        UpdateUiTimer();
     }
 
     public event EventHandler? HiddenToTray;
 
+    public void NotifyExternalSettingsChanged()
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _suppressSettings = true;
+            LoadSettingsUi();
+            _suppressSettings = false;
+            UpdatePreviewAppearance();
+            UpdateNowPlayingUi(_lyrics.GetNowPlaying());
+            UpdateHideLyricsButton();
+        }));
+    }
+
+    public void ShowUpdateAvailable(UpdateInfo info)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _latestUpdate = info;
+            if (string.Equals(_config.Config.SkippedUpdateVersion, info.TagName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            UpdateBannerTitle.Text = $"发现新版本 {info.TagName}";
+            UpdateBanner.Visibility = Visibility.Visible;
+        }));
+    }
+
+    private void CheckStorageHealth()
+    {
+        var health = AppPaths.CheckStorageHealth();
+        if (!string.IsNullOrWhiteSpace(health.WarningMessage))
+        {
+            StorageWarningText.Text = health.WarningMessage;
+            StorageWarningCard.Visibility = Visibility.Visible;
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        var workArea = ScreenGeometry.GetPrimaryWorkArea(this);
-        MaxHeight = Math.Max(320, Math.Min(workArea.Height - 8, 760));
-        MaxWidth = Math.Max(360, workArea.Width - 8);
-
         if (_centered)
         {
             return;
@@ -139,30 +203,9 @@ public partial class MainWindow : Window
 
     private void CenterWindow()
     {
-        UpdateLayout();
         var workArea = ScreenGeometry.GetPrimaryWorkArea(this);
-        Left = workArea.Left + Math.Max(0, (workArea.Width - ActualWidth) / 2);
-        Top = workArea.Top + Math.Max(0, (workArea.Height - ActualHeight) / 2);
-    }
-
-    private void CenterAfterLayout()
-    {
-        Dispatcher.BeginInvoke(new Action(CenterWindow), DispatcherPriority.Loaded);
-    }
-
-    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (!_centered)
-        {
-            return;
-        }
-
-        var workArea = ScreenGeometry.GetPrimaryWorkArea(this);
-        var maxTop = workArea.Bottom - ActualHeight;
-        if (Top > maxTop)
-        {
-            Top = Math.Max(workArea.Top, maxTop);
-        }
+        Left = workArea.Left + Math.Max(0, (workArea.Width - Width) / 2);
+        Top = workArea.Top + Math.Max(0, (workArea.Height - Height) / 2);
     }
 
     public async Task RunPrimaryActionAsync()
@@ -202,6 +245,21 @@ public partial class MainWindow : Window
         }
     }
 
+    public void ToggleAdjustmentFromExternal()
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_adjusting)
+            {
+                EndAdjustment();
+            }
+            else
+            {
+                BeginAdjustment();
+            }
+        }));
+    }
+
     public void AllowExit()
     {
         FlushPendingSave();
@@ -220,10 +278,11 @@ public partial class MainWindow : Window
         Topmost = true;
         Topmost = false;
         Focus();
-        CenterWindow();
 
         UpdateSnapshot(_client.Current);
         UpdateLyricsStatus(_lyrics.Status);
+        UpdateNowPlayingUi(_lyrics.GetNowPlaying());
+        UpdateHideLyricsButton();
         _ = _client.RefreshAsync();
     }
 
@@ -241,9 +300,179 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    private void OnNavChanged(object sender, RoutedEventArgs e)
+    {
+        if (PageHome == null)
+        {
+            return;
+        }
+
+        PageHome.Visibility = NavHome.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageStyle.Visibility = NavStyle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageSync.Visibility = NavSync.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageGeneral.Visibility = NavGeneral.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageAbout.Visibility = NavAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        if (NavStyle.IsChecked == true)
+        {
+            _previewStartedAt = Environment.TickCount64;
+            UpdatePreviewAppearance();
+        }
+        else if (NavSync.IsChecked == true)
+        {
+            UpdateOffsetUi();
+        }
+    }
+
+    private void BuildThemeCards()
+    {
+        ThemeGrid.Children.Clear();
+        _themeCards.Clear();
+
+        foreach (var theme in LyricsThemes.All)
+        {
+            var stageBg = new Border
+            {
+                Height = 46,
+                CornerRadius = new CornerRadius(7),
+                Background = CreateBrush(theme.PreviewBackdrop),
+                ClipToBounds = true,
+                Padding = new Thickness(6, 4, 6, 4),
+            };
+
+            var miniPanel = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = theme.DefaultOpacity > 0
+                    ? CreateAlphaBrush(theme.PanelColor, theme.DefaultOpacity / 100.0)
+                    : Brushes.Transparent,
+                BorderBrush = theme.HasPanel
+                    ? CreateAlphaBrush(theme.BorderColor, 0.85)
+                    : Brushes.Transparent,
+                BorderThickness = theme.HasPanel ? new Thickness(1) : new Thickness(0),
+            };
+
+            var miniText = new OutlinedTextBlock
+            {
+                Text = "桌面歌词",
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Fill = OverlayWindow.CreateHighlightBrush(theme.RecommendedHighlightColor, theme),
+                Stroke = CreateBrush(theme.StrokeColor),
+                StrokeThickness = LyricsThemes.ResolveStrokeWidth(theme.DefaultStrokeLevel, 15),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            if (!string.IsNullOrWhiteSpace(theme.GlowColor) && theme.GlowOpacity > 0)
+            {
+                miniText.Effect = new DropShadowEffect
+                {
+                    Color = ParseColor(theme.GlowColor, Colors.Black),
+                    BlurRadius = string.Equals(theme.Id, "neon", StringComparison.OrdinalIgnoreCase) ? 8 : 4,
+                    ShadowDepth = 0,
+                    Opacity = theme.GlowOpacity,
+                };
+            }
+
+            miniPanel.Child = miniText;
+            stageBg.Child = miniPanel;
+
+            var nameText = new TextBlock
+            {
+                Text = theme.Name,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(2, 7, 0, 0),
+            };
+            nameText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+
+            var subText = new TextBlock
+            {
+                Text = theme.Subtitle,
+                FontSize = 11,
+                Margin = new Thickness(2, 2, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            subText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+
+            var stack = new StackPanel();
+            stack.Children.Add(stageBg);
+            stack.Children.Add(nameText);
+            stack.Children.Add(subText);
+
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1.6),
+                Padding = new Thickness(8),
+                Margin = new Thickness(4),
+                Cursor = Cursors.Hand,
+                Child = stack,
+                Tag = theme.Id,
+            };
+            card.SetResourceReference(Border.BackgroundProperty, "SurfaceControlBrush");
+            card.SetResourceReference(Border.BorderBrushProperty, "SurfaceBorderBrush");
+
+            card.MouseLeftButtonUp += (_, _) => SelectTheme(theme);
+            _themeCards[theme.Id] = card;
+            ThemeGrid.Children.Add(card);
+        }
+    }
+
+    private void SelectTheme(LyricsTheme theme)
+    {
+        _config.Config.Theme = theme.Id;
+        _config.Config.LyricsTextColor = theme.RecommendedTextColor;
+        _config.Config.LyricsHighlightColor = theme.RecommendedHighlightColor;
+        _config.Config.StrokeLevel = theme.DefaultStrokeLevel;
+        if (!_config.Config.BackgroundOpacityCustomized)
+        {
+            _config.Config.OverlayBackgroundOpacity = theme.DefaultOpacity;
+        }
+
+        _suppressSettings = true;
+        HighlightSelectedThemeCard(theme.Id);
+        SyncStyleControlsWithConfig();
+        _suppressSettings = false;
+
+        _overlay.ApplySettings();
+        UpdatePreviewAppearance();
+        ScheduleSave();
+    }
+
+    private void HighlightSelectedThemeCard(string themeId)
+    {
+        foreach (var pair in _themeCards)
+        {
+            var isSelected = string.Equals(pair.Key, themeId, StringComparison.OrdinalIgnoreCase);
+            if (isSelected)
+            {
+                pair.Value.SetResourceReference(Border.BackgroundProperty, "AccentSoftBrush");
+                pair.Value.BorderBrush = CreateBrush("#00AEEC");
+            }
+            else
+            {
+                pair.Value.SetResourceReference(Border.BackgroundProperty, "SurfaceControlBrush");
+                pair.Value.SetResourceReference(Border.BorderBrushProperty, "SurfaceBorderBrush");
+            }
+        }
+    }
+
     private void LoadSettingsUi()
     {
-        AutoStartCheck.IsChecked = _config.Config.AutoStart;
+        AutoStartSwitch.IsChecked = _config.Config.AutoStart;
+        FadeOnHoverSwitch.IsChecked = _config.Config.FadeOnHover;
+        ReduceMotionSwitch.IsChecked = _config.Config.ReduceMotion;
+        AutoUpdateSwitch.IsChecked = _config.Config.AutoCheckUpdates;
+
+        var appTheme = (_config.Config.AppThemeMode ?? "system").ToLowerInvariant();
+        AppThemeLight.IsChecked = appTheme == "light";
+        AppThemeDark.IsChecked = appTheme == "dark";
+        AppThemeSystem.IsChecked = appTheme is not ("light" or "dark");
 
         var mode = _config.Config.DisplayMode;
         ModeSingle.IsChecked = string.Equals(mode, "single", StringComparison.OrdinalIgnoreCase);
@@ -257,33 +486,13 @@ public partial class MainWindow : Window
             _config.Save();
             _overlay.ApplySettings();
         }
-
-        var themeRadio = theme.Id switch
-        {
-            "wine" => ThemeWine,
-            "caramel" => ThemeCaramel,
-            "amber" => ThemeAmber,
-            "olive" => ThemeOlive,
-            "forest" => ThemeForest,
-            "teal" => ThemeTeal,
-            "navy" => ThemeNavy,
-            "royal" => ThemeRoyal,
-            "plum" => ThemePlum,
-            _ => ThemeGraphite,
-        };
-        themeRadio.IsChecked = true;
-
-        BackgroundOpacitySlider.Value = Math.Clamp(_config.Config.OverlayBackgroundOpacity, 0, 100);
-        BackgroundOpacityValue.Text = $"{Math.Round(BackgroundOpacitySlider.Value):0}%";
+        HighlightSelectedThemeCard(theme.Id);
 
         var installedFonts = Fonts.SystemFontFamilies
             .SelectMany(family => family.FamilyNames.Values.Append(family.Source))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var fonts = PreferredFontNames
-            .Where(installedFonts.Contains)
-            .ToList();
-
+        var fonts = PreferredFontNames.Where(installedFonts.Contains).ToList();
         var configuredFont = _config.Config.LyricsFontFamily;
         if (!string.IsNullOrWhiteSpace(configuredFont)
             && !fonts.Any(name => string.Equals(name, configuredFont, StringComparison.OrdinalIgnoreCase)))
@@ -293,60 +502,49 @@ public partial class MainWindow : Window
 
         FontCombo.ItemsSource = fonts;
         FontCombo.SelectedItem = fonts.FirstOrDefault(
-            name => string.Equals(name, configuredFont, StringComparison.OrdinalIgnoreCase));
+            name => string.Equals(name, configuredFont, StringComparison.OrdinalIgnoreCase))
+            ?? fonts.FirstOrDefault();
 
-        var currentPreset = StylePresets.MinBy(preset =>
-            Math.Abs(preset.Size - _config.Config.LyricsFontSize) / 24.0
-            + Math.Abs(preset.Weight - _config.Config.LyricsFontWeight) / 300.0);
-        var styleRadio = currentPreset.Tag switch
-        {
-            "small" => StyleSmall,
-            "large" => StyleLarge,
-            "xlarge" => StyleXLarge,
-            _ => StyleStandard,
-        };
-        styleRadio.IsChecked = true;
+        SyncStyleControlsWithConfig();
 
-        if (_config.Config.LyricsFontSize != currentPreset.Size
-            || _config.Config.LyricsFontWeight != currentPreset.Weight)
-        {
-            _config.Config.LyricsFontSize = currentPreset.Size;
-            _config.Config.LyricsFontWeight = currentPreset.Weight;
-            _config.Save();
-            _overlay.ApplySettings();
-        }
-
-        BoxWidthSlider.Value = Math.Clamp(
-            _config.Config.OverlayWidth ?? 760,
-            BoxWidthSlider.Minimum,
-            BoxWidthSlider.Maximum);
-        BoxHeightSlider.Value = Math.Clamp(
-            _config.Config.OverlayHeight ?? 170,
-            BoxHeightSlider.Minimum,
-            BoxHeightSlider.Maximum);
-        AutoHeightCheck.IsChecked = _config.Config.OverlayAutoHeight;
-        BoxHeightSlider.IsEnabled = !_config.Config.OverlayAutoHeight;
+        BoxWidthSlider.Value = Math.Clamp(_config.Config.OverlayWidth ?? 760, BoxWidthSlider.Minimum, BoxWidthSlider.Maximum);
+        BoxHeightSlider.Value = Math.Clamp(_config.Config.OverlayHeight ?? 170, BoxHeightSlider.Minimum, BoxHeightSlider.Maximum);
+        AutoHeightSwitch.IsChecked = _config.Config.OverlayAutoHeight;
+        BoxHeightRow.Visibility = _config.Config.OverlayAutoHeight ? Visibility.Collapsed : Visibility.Visible;
         UpdateSizeLabels();
 
-        var textColor = NearestColor(_config.Config.LyricsTextColor, TextColorPalette);
-        var highlightColor = NearestColor(_config.Config.LyricsHighlightColor, HighlightColorPalette);
-        if (!string.Equals(textColor, _config.Config.LyricsTextColor, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(highlightColor, _config.Config.LyricsHighlightColor, StringComparison.OrdinalIgnoreCase))
-        {
-            _config.Config.LyricsTextColor = textColor;
-            _config.Config.LyricsHighlightColor = highlightColor;
-            _config.Save();
-            _overlay.ApplySettings();
-        }
+        UpdateOffsetUi();
+        UpdateHideLyricsButton();
+    }
+
+    private void SyncStyleControlsWithConfig()
+    {
+        var theme = LyricsThemes.Get(_config.Config.Theme);
+        var effectiveOpacity = _config.Config.BackgroundOpacityCustomized
+            ? _config.Config.OverlayBackgroundOpacity
+            : theme.DefaultOpacity;
+        BackgroundOpacitySlider.Value = Math.Clamp(effectiveOpacity, 0, 100);
+        BackgroundOpacityValue.Text = $"{Math.Round(BackgroundOpacitySlider.Value):0}%";
+        OpacityHintText.Text = theme.HasPanel
+            ? $"当前主题推荐不透明度为 {theme.DefaultOpacity}%，拖动滑块可自由覆盖。"
+            : "当前主题为无边框风格（0%）；调高不透明度可临时叠加底框。";
+
+        FontSizeSlider.Value = Math.Clamp(_config.Config.LyricsFontSize, FontSizeSlider.Minimum, FontSizeSlider.Maximum);
+        FontSizeValue.Text = $"{Math.Round(FontSizeSlider.Value):0}";
+
+        var matchedPreset = StylePresets.FirstOrDefault(p => Math.Abs(p.Size - _config.Config.LyricsFontSize) < 1);
+        StyleSmall.IsChecked = matchedPreset.Tag == "small";
+        StyleStandard.IsChecked = matchedPreset.Tag == "standard";
+        StyleLarge.IsChecked = matchedPreset.Tag == "large";
+        StyleXLarge.IsChecked = matchedPreset.Tag == "xlarge";
+
+        var stroke = (_config.Config.StrokeLevel ?? theme.DefaultStrokeLevel).ToLowerInvariant();
+        StrokeNone.IsChecked = stroke == "none";
+        StrokeThick.IsChecked = stroke == "thick";
+        StrokeThin.IsChecked = stroke is not ("none" or "thick");
 
         BuildSwatches(TextColorPanel, TextColorPalette, _config.Config.LyricsTextColor, OnTextColorPicked);
         BuildSwatches(HighlightColorPanel, HighlightColorPalette, _config.Config.LyricsHighlightColor, OnHighlightColorPicked);
-
-        OffsetSlider.Value = Math.Clamp(
-            _config.Config.TimeOffsetMs,
-            (int)OffsetSlider.Minimum,
-            (int)OffsetSlider.Maximum);
-        UpdateOffsetLabel();
     }
 
     private void BuildSwatches(
@@ -364,32 +562,29 @@ public partial class MainWindow : Window
             colors.Insert(0, selectedColor);
         }
 
-        var idleBorder = CreateBrush("#E2E8F0");
         Border? selectedBorder = null;
-
         foreach (var color in colors)
         {
             var swatch = new Border
             {
-                Width = 30,
-                Height = 30,
-                CornerRadius = new CornerRadius(15),
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(14),
                 Background = CreateBrush(color),
                 BorderThickness = new Thickness(2),
-                BorderBrush = idleBorder,
-                Margin = new Thickness(0, 0, 8, 8),
+                Margin = new Thickness(0, 0, 8, 6),
                 Cursor = Cursors.Hand,
                 ToolTip = color,
             };
+            swatch.SetResourceReference(Border.BorderBrushProperty, "SurfaceBorderBrush");
 
             swatch.MouseLeftButtonUp += (_, _) =>
             {
                 onPick(color);
                 if (selectedBorder != null)
                 {
-                    selectedBorder.BorderBrush = idleBorder;
+                    selectedBorder.SetResourceReference(Border.BorderBrushProperty, "SurfaceBorderBrush");
                 }
-
                 swatch.BorderBrush = CreateBrush("#00AEEC");
                 selectedBorder = swatch;
             };
@@ -414,14 +609,25 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(new Action(() => UpdateLyricsStatus(status)));
     }
 
+    private void OnNowPlayingChanged(NowPlayingInfo info)
+    {
+        Dispatcher.BeginInvoke(new Action(() => UpdateNowPlayingUi(info)));
+    }
+
     private void UpdateSnapshot(ClientSnapshot snapshot)
     {
         var view = UiText.Describe(snapshot);
+        var connected = snapshot.State == ClientState.Connected;
+
+        SidebarDot.Fill = CreateBrush(view.Accent);
+        SidebarStatusText.Text = view.Title;
+
+        ConnectCard.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+        NowPlayingCard.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+
         StatusTitle.Text = view.Title;
         StatusDetail.Text = view.Detail;
-        StatusDetail.Visibility = string.IsNullOrEmpty(view.Detail)
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        StatusDetail.Visibility = string.IsNullOrEmpty(view.Detail) ? Visibility.Collapsed : Visibility.Visible;
         StatusDot.Fill = CreateBrush(view.Accent);
         ActionButton.Content = view.Action;
         ActionButton.Background = CreateBrush(view.Accent);
@@ -429,95 +635,382 @@ public partial class MainWindow : Window
 
         var path = _client.ExePath;
         var found = !string.IsNullOrWhiteSpace(path) && File.Exists(path);
-        BrowseButton.Visibility = found ? Visibility.Collapsed : Visibility.Visible;
+        MissingClientRow.Visibility = found ? Visibility.Collapsed : Visibility.Visible;
 
         if (found)
         {
             PathText.Text = path;
             PathText.ToolTip = path;
-            PathText.Foreground = CreateBrush("#475569");
         }
         else
         {
             PathText.Text = "未找到哔哩哔哩客户端，请点击“浏览”手动选择。";
             PathText.ToolTip = null;
-            PathText.Foreground = CreateBrush("#B45309");
         }
     }
 
     private void UpdateLyricsStatus(LyricsStatus status)
     {
         LyricsStatusText.Text = UiText.DescribeLyricsStatus(status);
-        LyricsDot.Fill = CreateBrush(status switch
+        var accent = status switch
         {
-            LyricsStatus.Showing => "#22C55E",
-            LyricsStatus.WaitingForLyrics => "#22C55E",
-            LyricsStatus.Loading => "#00AEEC",
-            LyricsStatus.WaitingForPlayer => "#00AEEC",
-            LyricsStatus.Adjusting => "#00AEEC",
-            LyricsStatus.Paused => "#F59E0B",
-            LyricsStatus.ClientForeground => "#F59E0B",
-            LyricsStatus.MainWindowOpen => "#F59E0B",
+            LyricsStatus.Showing or LyricsStatus.WaitingForLyrics => "#22C55E",
+            LyricsStatus.Loading or LyricsStatus.WaitingForPlayer or LyricsStatus.Adjusting => "#00AEEC",
+            LyricsStatus.Paused or LyricsStatus.ClientForeground or LyricsStatus.HiddenManually => "#F59E0B",
             LyricsStatus.SubtitleError => "#EF4444",
             _ => "#94A3B8",
-        });
+        };
+        LyricsDot.Fill = CreateBrush(accent);
+        UpdateHideLyricsButton();
     }
 
-    private static string NearestColor(string color, string[] palette)
+    private void UpdateNowPlayingUi(NowPlayingInfo info)
     {
-        if (palette.Any(hex => string.Equals(hex, color, StringComparison.OrdinalIgnoreCase)))
+        if (!info.HasVideo)
         {
-            return color;
+            TrackInfoGrid.Visibility = Visibility.Collapsed;
+            LiveSnippetBox.Visibility = Visibility.Collapsed;
+            EmptyTrackState.Visibility = Visibility.Visible;
+            SourceBadgeBorder.Visibility = Visibility.Collapsed;
+            CalibratedBadge.Visibility = Visibility.Collapsed;
+            SyncTrackLabel.Text = "未播放视频";
+            UpdateOffsetUi();
+            return;
+        }
+
+        TrackInfoGrid.Visibility = Visibility.Visible;
+        LiveSnippetBox.Visibility = Visibility.Visible;
+        EmptyTrackState.Visibility = Visibility.Collapsed;
+
+        var displaySong = !string.IsNullOrWhiteSpace(info.SongTitle)
+            ? info.SongTitle
+            : (!string.IsNullOrWhiteSpace(info.RawTitle) ? info.RawTitle : "未知视频");
+        SongTitleText.Text = displaySong;
+
+        if (!string.IsNullOrWhiteSpace(info.Artist))
+        {
+            ArtistText.Text = info.Artist;
+            ArtistText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ArtistText.Visibility = Visibility.Collapsed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(info.RawTitle) && !string.Equals(info.RawTitle, displaySong, StringComparison.Ordinal))
+        {
+            RawTitleText.Text = info.RawTitle;
+            RawTitleText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            RawTitleText.Visibility = Visibility.Collapsed;
+        }
+
+        var badge = UiText.DescribeSource(info.SourceKind, info.ConsensusSourceCount);
+        SourceBadgeText.Text = badge.Label;
+        SourceBadgeText.Foreground = CreateBrush(badge.Accent);
+        SourceBadgeBorder.Background = CreateAlphaBrush(badge.Accent, 0.14);
+        SourceBadgeBorder.Visibility = Visibility.Visible;
+
+        CalibratedBadge.Visibility = info.HasCustomOffset ? Visibility.Visible : Visibility.Collapsed;
+
+        SyncTrackLabel.Text = !string.IsNullOrWhiteSpace(info.Artist)
+            ? $"{displaySong} – {info.Artist}"
+            : displaySong;
+
+        LoadCoverIfNeeded(info.CoverUrl);
+        UpdateOffsetUi();
+    }
+
+    private void LoadCoverIfNeeded(string? coverUrl)
+    {
+        if (string.Equals(_loadedCoverUrl, coverUrl, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _loadedCoverUrl = coverUrl;
+        if (string.IsNullOrWhiteSpace(coverUrl))
+        {
+            CoverImage.Source = null;
+            return;
         }
 
         try
         {
-            var target = (MediaColor)MediaColorConverter.ConvertFromString(color);
-            return palette
-                .OrderBy(hex =>
-                {
-                    var candidate = (MediaColor)MediaColorConverter.ConvertFromString(hex);
-                    var dr = candidate.R - target.R;
-                    var dg = candidate.G - target.G;
-                    var db = candidate.B - target.B;
-                    return dr * dr + dg * dg + db * db;
-                })
-                .First();
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.UriSource = new Uri(coverUrl, UriKind.Absolute);
+            bitmap.DecodePixelWidth = 140;
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.EndInit();
+            CoverImage.Source = bitmap;
         }
         catch
         {
-            return palette[0];
+            CoverImage.Source = null;
         }
     }
 
-    private static SolidColorBrush CreateBrush(string hex)
+    private void OnUiTick(object? sender, EventArgs e)
     {
-        try
+        if (!IsVisible)
         {
-            var brush = new SolidColorBrush((MediaColor)MediaColorConverter.ConvertFromString(hex));
-            brush.Freeze();
-            return brush;
+            return;
         }
-        catch
+
+        var state = _lyrics.GetRenderState();
+        var nowPlaying = _lyrics.GetNowPlaying();
+
+        // 1. 主页实时歌词和进度
+        if (PageHome.Visibility == Visibility.Visible && nowPlaying.HasVideo)
         {
-            return new SolidColorBrush(Colors.White);
+            HomeCurrentLyric.Text = state.Current?.Text ?? (nowPlaying.Paused ? "已暂停" : "等待歌词…");
+            HomeNextLyric.Text = state.Next?.Text ?? "";
+            HomeNextLyric.Visibility = string.IsNullOrEmpty(HomeNextLyric.Text) ? Visibility.Collapsed : Visibility.Visible;
+            HomeTimeCurrent.Text = UiText.FormatTime(nowPlaying.CurrentTime);
+            HomeTimeTotal.Text = UiText.FormatTime(nowPlaying.Duration);
+            HomeProgressBar.Value = nowPlaying.Duration > 0
+                ? Math.Clamp(nowPlaying.CurrentTime / nowPlaying.Duration * 100.0, 0, 100)
+                : 0;
+        }
+
+        // 2. 同步页实时歌词监视
+        if (PageSync.Visibility == Visibility.Visible)
+        {
+            if (nowPlaying.HasVideo)
+            {
+                SyncCurrentLyric.Text = state.Current?.Text ?? "等待歌词开始…";
+                SyncNextLyric.Text = state.Next?.Text ?? "";
+            }
+            else
+            {
+                SyncCurrentLyric.Text = "播放视频后这里会实时显示当前歌词";
+                SyncNextLyric.Text = "";
+            }
+        }
+
+        // 3. 样式页吸顶实时预览镜像
+        if (PageStyle.Visibility == Visibility.Visible)
+        {
+            UpdateStylePreviewTick(state, nowPlaying);
         }
     }
 
-    private static SolidColorBrush CreateAlphaBrush(string? hex, double alphaScale)
+    private void UpdateStylePreviewTick(LyricsRenderState state, NowPlayingInfo nowPlaying)
     {
-        try
+        var hasLiveLyrics = nowPlaying.HasVideo && state.Current != null;
+        PreviewModeBadgeText.Text = hasLiveLyrics ? "实时镜像" : "示例预览";
+
+        var currentText = hasLiveLyrics ? state.Current!.Text : "时间再按下许多次快门";
+        var nextText = hasLiveLyrics ? (state.Next?.Text ?? "") : "沉默里听见转动的秒针";
+
+        if (PreviewCurrentBase.Text != currentText)
         {
-            var color = (MediaColor)MediaColorConverter.ConvertFromString(hex ?? "#000000");
-            var alpha = (byte)Math.Round(Math.Clamp(alphaScale, 0, 1) * color.A);
-            var brush = new SolidColorBrush(MediaColor.FromArgb(alpha, color.R, color.G, color.B));
-            brush.Freeze();
-            return brush;
+            PreviewCurrentBase.Text = currentText;
+            PreviewCurrentHighlight.Text = currentText;
         }
-        catch
+
+        if (PreviewNextText.Text != nextText)
         {
-            return new SolidColorBrush(Colors.Transparent);
+            PreviewNextText.Text = nextText;
         }
+
+        var mode = LyricsController.ParseMode(_config.Config.DisplayMode);
+        PreviewNextText.Visibility = mode == LyricsDisplayMode.SingleLine || string.IsNullOrEmpty(nextText)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        if (mode == LyricsDisplayMode.Karaoke)
+        {
+            double progress;
+            if (hasLiveLyrics && state.Current != null)
+            {
+                var dur = Math.Max(0.2, state.Current.Duration);
+                progress = Math.Clamp((state.Time - state.Current.From) / Math.Min(dur, 6.0), 0, 1);
+            }
+            else
+            {
+                var elapsed = Math.Max(0, Environment.TickCount64 - _previewStartedAt);
+                progress = (elapsed % 3200) / 3200.0;
+            }
+
+            PreviewCurrentHighlight.Visibility = Visibility.Visible;
+            var width = Math.Max(0, PreviewCurrentHighlight.ActualWidth * progress);
+            var height = Math.Max(1, PreviewCurrentHighlight.ActualHeight);
+            _previewHighlightClip.Rect = new Rect(0, 0, width, height);
+        }
+        else
+        {
+            PreviewCurrentHighlight.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdatePreviewAppearance()
+    {
+        var theme = LyricsThemes.Get(_config.Config.Theme);
+        var effectiveOpacity = _config.Config.BackgroundOpacityCustomized
+            ? _config.Config.OverlayBackgroundOpacity
+            : theme.DefaultOpacity;
+        var opacity = Math.Clamp(effectiveOpacity, 0, 100) / 100.0;
+
+        if (opacity <= 0)
+        {
+            PreviewPanel.Background = Brushes.Transparent;
+            PreviewPanel.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            PreviewPanel.Background = CreateAlphaBrush(theme.PanelColor, opacity);
+            PreviewPanel.BorderBrush = CreateAlphaBrush(theme.BorderColor, Math.Min(1.0, opacity + 0.15));
+            PreviewPanel.BorderThickness = theme.HasPanel ? new Thickness(1) : new Thickness(0);
+        }
+
+        var fontName = string.IsNullOrWhiteSpace(_config.Config.LyricsFontFamily)
+            ? "Microsoft YaHei UI"
+            : _config.Config.LyricsFontFamily;
+        var fontFamily = new FontFamily(fontName);
+        var previewSize = Math.Clamp(_config.Config.LyricsFontSize * 0.72, 16, 36);
+        var nextPreviewSize = Math.Max(12, Math.Round(previewSize * 0.76));
+        var weight = FontWeight.FromOpenTypeWeight(Math.Clamp(_config.Config.LyricsFontWeight, 100, 900));
+
+        var strokeLevel = string.IsNullOrWhiteSpace(_config.Config.StrokeLevel)
+            ? theme.DefaultStrokeLevel
+            : _config.Config.StrokeLevel;
+        var strokeWidth = LyricsThemes.ResolveStrokeWidth(strokeLevel, previewSize);
+        var nextStrokeWidth = LyricsThemes.ResolveStrokeWidth(strokeLevel, nextPreviewSize);
+        var strokeBrush = strokeWidth > 0 ? CreateBrush(theme.StrokeColor) : Brushes.Transparent;
+
+        var textBrush = CreateBrush(_config.Config.LyricsTextColor);
+        var highlightBrush = OverlayWindow.CreateHighlightBrush(_config.Config.LyricsHighlightColor, theme);
+
+        PreviewCurrentBase.FontFamily = fontFamily;
+        PreviewCurrentBase.FontSize = previewSize;
+        PreviewCurrentBase.FontWeight = weight;
+        PreviewCurrentBase.Fill = textBrush;
+        PreviewCurrentBase.Stroke = strokeBrush;
+        PreviewCurrentBase.StrokeThickness = strokeWidth;
+
+        PreviewCurrentHighlight.FontFamily = fontFamily;
+        PreviewCurrentHighlight.FontSize = previewSize;
+        PreviewCurrentHighlight.FontWeight = weight;
+        PreviewCurrentHighlight.Fill = highlightBrush;
+        PreviewCurrentHighlight.Stroke = strokeBrush;
+        PreviewCurrentHighlight.StrokeThickness = strokeWidth;
+
+        PreviewNextText.FontFamily = fontFamily;
+        PreviewNextText.FontSize = nextPreviewSize;
+        PreviewNextText.FontWeight = weight;
+        PreviewNextText.Fill = textBrush;
+        PreviewNextText.Stroke = strokeBrush;
+        PreviewNextText.StrokeThickness = nextStrokeWidth;
+
+        if (!string.IsNullOrWhiteSpace(theme.GlowColor) && theme.GlowOpacity > 0)
+        {
+            var glowColor = ParseColor(theme.GlowColor, Colors.Black);
+            PreviewCurrentBase.Effect = new DropShadowEffect
+            {
+                Color = glowColor,
+                BlurRadius = string.Equals(theme.Id, "neon", StringComparison.OrdinalIgnoreCase) ? 10 : 5,
+                ShadowDepth = 0,
+                Opacity = theme.GlowOpacity,
+            };
+        }
+        else
+        {
+            PreviewCurrentBase.Effect = null;
+        }
+    }
+
+    private void UpdatePreviewStageBackdrop()
+    {
+        if (PreviewStage == null)
+        {
+            return;
+        }
+
+        if (PreviewLight.IsChecked == true)
+        {
+            PreviewStage.Background = CreateBrush("#F8FAFC");
+        }
+        else if (PreviewDark.IsChecked == true)
+        {
+            PreviewStage.Background = CreateBrush("#0B0F19");
+        }
+        else
+        {
+            var gradient = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+            };
+            gradient.GradientStops.Add(new GradientStop(ParseColor("#1E1B4B", Colors.DarkBlue), 0));
+            gradient.GradientStops.Add(new GradientStop(ParseColor("#312E81", Colors.Indigo), 0.45));
+            gradient.GradientStops.Add(new GradientStop(ParseColor("#0F766E", Colors.Teal), 1));
+            PreviewStage.Background = gradient;
+        }
+    }
+
+    private void UpdateUiTimer()
+    {
+        if (IsVisible)
+        {
+            if (!_uiTimer.IsEnabled)
+            {
+                _previewStartedAt = Environment.TickCount64;
+                _uiTimer.Start();
+            }
+        }
+        else if (_uiTimer.IsEnabled)
+        {
+            _uiTimer.Stop();
+        }
+    }
+
+    private void UpdateOffsetUi()
+    {
+        var activeMs = _lyrics.GetActiveOffsetMs(out var isCustom);
+        OffsetValue.Text = UiText.FormatOffset(activeMs);
+        var hasVideo = _lyrics.GetNowPlaying().HasVideo;
+        OffsetScopeText.Text = hasVideo
+            ? (isCustom ? "仅对当前视频生效（已独立记忆）" : "当前视频使用全局默认值")
+            : "当前无播放视频，调整将修改全局默认值";
+        ApplyOffsetGlobalButton.Visibility = hasVideo ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateSizeLabels()
+    {
+        BoxWidthValue.Text = $"{Math.Round(BoxWidthSlider.Value):0}px";
+        BoxHeightValue.Text = $"{Math.Round(BoxHeightSlider.Value):0}px";
+    }
+
+    private void UpdateHideLyricsButton()
+    {
+        var hidden = _lyrics.ManualHidden;
+        ToggleHideText.Text = hidden ? "显示歌词" : "隐藏歌词";
+        ToggleHideIcon.Symbol = hidden ? SymbolRegular.Eye24 : SymbolRegular.EyeOff24;
+    }
+
+    private void BeginAdjustment()
+    {
+        _adjusting = true;
+        AdjustButtonText.Text = "完成调整";
+        _lyrics.IsAdjusting = true;
+        _overlay.BeginAdjustment();
+    }
+
+    private void EndAdjustment()
+    {
+        if (!_adjusting)
+        {
+            return;
+        }
+
+        _adjusting = false;
+        AdjustButtonText.Text = "调整歌词位置";
+        _lyrics.IsAdjusting = false;
+        _overlay.EndAdjustment();
     }
 
     private void ScheduleSave()
@@ -535,9 +1028,34 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnActionClick(object sender, RoutedEventArgs e)
+    private void ShowSavedToast(string message)
     {
-        await RunPrimaryActionAsync();
+        SavedToastText.Text = message;
+        SavedToast.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(150)));
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    // ==================== Event Handlers ====================
+
+    private async void OnActionClick(object sender, RoutedEventArgs e) => await RunPrimaryActionAsync();
+
+    private void OnAdjustClick(object sender, RoutedEventArgs e)
+    {
+        if (_adjusting) EndAdjustment();
+        else BeginAdjustment();
+    }
+
+    private void OnToggleHideLyricsClick(object sender, RoutedEventArgs e)
+    {
+        _lyrics.ManualHidden = !_lyrics.ManualHidden;
+        UpdateHideLyricsButton();
+        ShowSavedToast(_lyrics.ManualHidden ? "已临时隐藏歌词" : "已恢复显示歌词");
+    }
+
+    private void OnJumpToSyncClick(object sender, RoutedEventArgs e)
+    {
+        NavSync.IsChecked = true;
     }
 
     private void OnBrowseClick(object sender, RoutedEventArgs e)
@@ -545,517 +1063,323 @@ public partial class MainWindow : Window
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
             Title = "选择哔哩哔哩客户端",
-            Filter = "哔哩哔哩客户端 (哔哩哔哩.exe)|哔哩哔哩.exe|可执行文件 (*.exe)|*.exe",
+            Filter = "哔哩哔哩客户端 (*.exe)|*.exe",
+            FileName = "哔哩哔哩.exe",
             CheckFileExists = true,
         };
 
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(this) != true)
         {
-            _client.SetExePath(dialog.FileName);
+            return;
         }
-    }
 
-    private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
-    {
-        EndAdjustment();
-        HomePanel.Visibility = Visibility.Collapsed;
-        SettingsPanel.Visibility = Visibility.Visible;
-        SetWindowWidth(SettingsWindowWidth);
-        CenterAfterLayout();
-        _previewStartedAt = Environment.TickCount64;
-        UpdatePreview();
-        _previewTimer.Start();
-    }
-
-    private void OnBackClick(object sender, RoutedEventArgs e)
-    {
-        _previewTimer.Stop();
-        SettingsPanel.Visibility = Visibility.Collapsed;
-        HomePanel.Visibility = Visibility.Visible;
-        SetWindowWidth(HomeWindowWidth);
-        CenterAfterLayout();
-    }
-
-    private void OnPreviewStageSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        _previewStageClip.Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
+        _client.SetExePath(dialog.FileName);
+        UpdateSnapshot(_client.Current);
+        ShowSavedToast("已更新客户端路径");
     }
 
     private void OnPreviewBackdropChanged(object sender, RoutedEventArgs e)
     {
-        if (PreviewStage == null || PreviewDark == null)
-        {
-            return;
-        }
-
-        var dark = PreviewDark.IsChecked == true;
-        PreviewStage.Background = CreateBrush(dark ? "#000000" : "#FFFFFF");
-        PreviewStage.BorderBrush = CreateBrush(dark ? "#334155" : "#E7EBF1");
-    }
-
-    private void OnPreviewSectionSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 0.5)
-        {
-            return;
-        }
-
-        UpdatePreview();
-    }
-
-    private void OnPreviewTick(object? sender, EventArgs e)
-    {
-        if (!IsVisible || SettingsPanel.Visibility != Visibility.Visible)
-        {
-            return;
-        }
-
-        if (LyricsController.ParseMode(_config.Config.DisplayMode) == LyricsDisplayMode.Karaoke)
-        {
-            UpdatePreviewSweep();
-        }
-    }
-
-    private void UpdatePreview()
-    {
-        var theme = LyricsThemes.Get(_config.Config.Theme);
-        var backgroundOpacity = Math.Clamp(_config.Config.OverlayBackgroundOpacity, 0, 100) / 100.0;
-        if (backgroundOpacity <= 0)
-        {
-            PreviewPanel.Background = Brushes.Transparent;
-            PreviewPanel.BorderThickness = new Thickness(0);
-        }
-        else
-        {
-            PreviewPanel.Background = CreateAlphaBrush(theme.PanelColor, backgroundOpacity);
-            PreviewPanel.BorderBrush = CreateAlphaBrush(theme.BorderColor, backgroundOpacity);
-            PreviewPanel.BorderThickness = theme.HasPanel ? new Thickness(1) : new Thickness(0);
-        }
-        var textBrush = CreateBrush(_config.Config.LyricsTextColor);
-        PreviewCurrentBase.Foreground = textBrush;
-        PreviewNextText.Foreground = textBrush;
-        PreviewCurrentHighlight.Foreground = CreateBrush(_config.Config.LyricsHighlightColor);
-
-        var fontName = string.IsNullOrWhiteSpace(_config.Config.LyricsFontFamily)
-            ? "Microsoft YaHei UI"
-            : _config.Config.LyricsFontFamily;
-        var fontFamily = new FontFamily(fontName);
-        var fontSize = Math.Clamp(_config.Config.LyricsFontSize, 12, 120);
-        var weight = FontWeight.FromOpenTypeWeight(Math.Clamp(_config.Config.LyricsFontWeight, 100, 900));
-
-        PreviewCurrentBase.FontFamily = fontFamily;
-        PreviewCurrentBase.FontSize = fontSize;
-        PreviewCurrentBase.FontWeight = weight;
-        PreviewCurrentHighlight.FontFamily = fontFamily;
-        PreviewCurrentHighlight.FontSize = fontSize;
-        PreviewCurrentHighlight.FontWeight = weight;
-        PreviewNextText.FontFamily = fontFamily;
-        PreviewNextText.FontSize = Math.Max(12, fontSize * 0.7);
-        PreviewNextText.FontWeight = weight;
-
-        var horizontalMargin = PreviewPanel.Margin.Left + PreviewPanel.Margin.Right;
-        var verticalMargin = PreviewPanel.Margin.Top + PreviewPanel.Margin.Bottom;
-        var chrome = PreviewStage.BorderThickness.Left + PreviewStage.BorderThickness.Right;
-        var sectionWidth = PreviewSection.ActualWidth;
-        var availableWidth = sectionWidth > 40
-            ? sectionWidth - chrome - horizontalMargin
-            : SettingsWindowWidth - 48 - chrome - horizontalMargin;
-        var boxWidth = Math.Clamp(_config.Config.OverlayWidth ?? 760, 240, 1400);
-        PreviewPanel.Width = Math.Max(80, Math.Min(boxWidth - horizontalMargin, availableWidth));
-
-        if (SettingsPanel.Visibility == Visibility.Visible && sectionWidth > 40)
-        {
-            var maxBoxWidth = Math.Max(320, Math.Floor((availableWidth + horizontalMargin) / 10) * 10);
-            if (Math.Abs(BoxWidthSlider.Maximum - maxBoxWidth) >= 1)
-            {
-                BoxWidthSlider.Maximum = maxBoxWidth;
-            }
-        }
-
-        if (_config.Config.OverlayAutoHeight)
-        {
-            PreviewPanel.ClearValue(HeightProperty);
-            if (SettingsPanel.Visibility == Visibility.Visible && sectionWidth > 40)
-            {
-                Dispatcher.BeginInvoke(new Action(SyncHeightSliderToOverlay), DispatcherPriority.Loaded);
-            }
-        }
-        else
-        {
-            var boxHeight = Math.Clamp(_config.Config.OverlayHeight ?? 170, 60, 800);
-            PreviewPanel.Height = Math.Max(40, boxHeight - verticalMargin);
-        }
-
-        var mode = LyricsController.ParseMode(_config.Config.DisplayMode);
-        PreviewNextText.Visibility = mode == LyricsDisplayMode.SingleLine
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-
-        if (mode == LyricsDisplayMode.Karaoke)
-        {
-            PreviewCurrentHighlight.Visibility = Visibility.Visible;
-            UpdatePreviewSweep();
-        }
-        else
-        {
-            PreviewCurrentHighlight.Visibility = Visibility.Collapsed;
-            _previewHighlightClip.Rect = new Rect(0, 0, 0, 0);
-        }
-    }
-
-    private void UpdatePreviewSweep()
-    {
-        var elapsed = (Environment.TickCount64 - _previewStartedAt) % 3400;
-        var progress = Math.Clamp(elapsed / 3000.0, 0, 1);
-        var width = Math.Max(0, PreviewCurrentHighlight.ActualWidth * progress);
-        var height = Math.Max(1, PreviewCurrentHighlight.ActualHeight);
-        _previewHighlightClip.Rect = new Rect(0, 0, width, height);
-    }
-
-    private void SetWindowWidth(double width)
-    {
-        Width = Math.Min(width, MaxWidth);
+        UpdatePreviewStageBackdrop();
     }
 
     private void OnModeChanged(object sender, RoutedEventArgs e)
     {
-        if (_suppressSettings)
-        {
-            return;
-        }
-
-        var mode = ModeSingle.IsChecked == true
+        if (_suppressSettings) return;
+        _config.Config.DisplayMode = ModeSingle.IsChecked == true
             ? "single"
             : ModeKaraoke.IsChecked == true
                 ? "karaoke"
                 : "double";
-
-        if (string.Equals(_config.Config.DisplayMode, mode, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _config.Config.DisplayMode = mode;
-        _config.Save();
         _overlay.ApplySettings();
-        UpdatePreview();
-    }
-
-    private void OnThemeChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettings || sender is not RadioButton radio || radio.Tag is not string themeId)
-        {
-            return;
-        }
-
-        if (string.Equals(_config.Config.Theme, themeId, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _config.Config.Theme = themeId;
-        _config.Save();
-        _overlay.ApplySettings();
-        UpdatePreview();
-    }
-
-    private void OnBackgroundOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (BackgroundOpacityValue == null)
-        {
-            return;
-        }
-
-        var value = (int)Math.Round(e.NewValue);
-        BackgroundOpacityValue.Text = $"{value}%";
-
-        if (_suppressSettings || _config.Config.OverlayBackgroundOpacity == value)
-        {
-            return;
-        }
-
-        _config.Config.OverlayBackgroundOpacity = value;
-        _overlay.ApplySettings();
-        UpdatePreview();
+        UpdatePreviewAppearance();
         ScheduleSave();
     }
 
     private void OnFontChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressSettings || FontCombo.SelectedItem is not string family || string.IsNullOrWhiteSpace(family))
-        {
-            return;
-        }
-
-        if (string.Equals(_config.Config.LyricsFontFamily, family, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _config.Config.LyricsFontFamily = family;
-        _config.Save();
+        if (_suppressSettings || FontCombo.SelectedItem is not string font || string.IsNullOrWhiteSpace(font)) return;
+        _config.Config.LyricsFontFamily = font;
         _overlay.ApplySettings();
-        UpdatePreview();
+        UpdatePreviewAppearance();
+        ScheduleSave();
     }
 
     private void OnStylePresetChanged(object sender, RoutedEventArgs e)
     {
-        if (_suppressSettings || sender is not RadioButton { Tag: string tag })
-        {
-            return;
-        }
-
-        var index = Array.FindIndex(StylePresets, preset => preset.Tag == tag);
-        if (index < 0)
-        {
-            return;
-        }
-
-        var preset = StylePresets[index];
-        if (_config.Config.LyricsFontSize == preset.Size
-            && _config.Config.LyricsFontWeight == preset.Weight)
-        {
-            return;
-        }
+        if (_suppressSettings || sender is not RadioButton { Tag: string tag }) return;
+        var preset = StylePresets.FirstOrDefault(p => p.Tag == tag);
+        if (preset.Size <= 0) return;
 
         _config.Config.LyricsFontSize = preset.Size;
         _config.Config.LyricsFontWeight = preset.Weight;
-        _config.Save();
+        _suppressSettings = true;
+        FontSizeSlider.Value = preset.Size;
+        FontSizeValue.Text = $"{preset.Size:0}";
+        _suppressSettings = false;
+
         _overlay.ApplySettings();
-        UpdatePreview();
+        UpdatePreviewAppearance();
+        ScheduleSave();
+    }
+
+    private void OnFontSizeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (FontSizeValue != null)
+        {
+            FontSizeValue.Text = $"{Math.Round(e.NewValue):0}";
+        }
+        if (_suppressSettings) return;
+
+        var size = Math.Round(e.NewValue);
+        _config.Config.LyricsFontSize = size;
+        _suppressSettings = true;
+        StyleSmall.IsChecked = Math.Abs(size - 24) < 1;
+        StyleStandard.IsChecked = Math.Abs(size - 34) < 1;
+        StyleLarge.IsChecked = Math.Abs(size - 44) < 1;
+        StyleXLarge.IsChecked = Math.Abs(size - 56) < 1;
+        _suppressSettings = false;
+
+        _overlay.ApplySettings();
+        UpdatePreviewAppearance();
+        ScheduleSave();
+    }
+
+    private void OnStrokeLevelChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettings || sender is not RadioButton { Tag: string level }) return;
+        _config.Config.StrokeLevel = level;
+        _overlay.ApplySettings();
+        UpdatePreviewAppearance();
+        ScheduleSave();
     }
 
     private void OnTextColorPicked(string color)
     {
-        if (string.Equals(_config.Config.LyricsTextColor, color, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
         _config.Config.LyricsTextColor = color;
-        _config.Save();
         _overlay.ApplySettings();
-        UpdatePreview();
+        UpdatePreviewAppearance();
+        ScheduleSave();
     }
 
     private void OnHighlightColorPicked(string color)
     {
-        if (string.Equals(_config.Config.LyricsHighlightColor, color, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
         _config.Config.LyricsHighlightColor = color;
-        _config.Save();
         _overlay.ApplySettings();
-        UpdatePreview();
-    }
-
-    private void OnOffsetChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (OffsetValue == null)
-        {
-            return;
-        }
-
-        UpdateOffsetLabel();
-        if (_suppressSettings)
-        {
-            return;
-        }
-
-        var value = (int)Math.Round(e.NewValue);
-        if (_config.Config.TimeOffsetMs == value)
-        {
-            return;
-        }
-
-        _config.Config.TimeOffsetMs = value;
+        UpdatePreviewAppearance();
         ScheduleSave();
-    }
-
-    private void OnOffsetReset(object sender, RoutedEventArgs e)
-    {
-        OffsetSlider.Value = 0;
-    }
-
-    private void UpdateOffsetLabel()
-    {
-        var value = (int)Math.Round(OffsetSlider.Value);
-        OffsetValue.Text = value == 0
-            ? "不偏移"
-            : value > 0
-                ? $"提前 {value / 1000.0:0.00} 秒"
-                : $"延后 {-value / 1000.0:0.00} 秒";
     }
 
     private void OnBoxWidthChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (BoxWidthValue == null)
-        {
-            return;
-        }
-
-        UpdateSizeLabels();
-        if (_suppressSettings)
-        {
-            return;
-        }
-
-        var value = Math.Round(e.NewValue);
-        if ((_config.Config.OverlayWidth ?? 760) == value)
-        {
-            return;
-        }
-
-        _config.Config.OverlayWidth = value;
+        if (BoxWidthValue != null) UpdateSizeLabels();
+        if (_suppressSettings) return;
+        _config.Config.OverlayWidth = Math.Round(e.NewValue);
         _overlay.ApplySize();
-        UpdatePreview();
         ScheduleSave();
     }
 
     private void OnBoxHeightChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (BoxHeightValue == null)
-        {
-            return;
-        }
-
-        UpdateSizeLabels();
-        if (_suppressSettings || AutoHeightCheck.IsChecked == true)
-        {
-            return;
-        }
-
-        var value = Math.Round(e.NewValue);
-        if ((_config.Config.OverlayHeight ?? 170) == value)
-        {
-            return;
-        }
-
-        _config.Config.OverlayHeight = value;
+        if (BoxHeightValue != null) UpdateSizeLabels();
+        if (_suppressSettings) return;
+        _config.Config.OverlayHeight = Math.Round(e.NewValue);
         _overlay.ApplySize();
-        UpdatePreview();
         ScheduleSave();
     }
 
     private void OnAutoHeightChanged(object sender, RoutedEventArgs e)
     {
-        if (AutoHeightCheck == null)
-        {
-            return;
-        }
-
-        var auto = AutoHeightCheck.IsChecked == true;
-        BoxHeightSlider.IsEnabled = !auto;
-
-        if (_suppressSettings || _config.Config.OverlayAutoHeight == auto)
-        {
-            UpdateSizeLabels();
-            return;
-        }
-
-        if (!auto)
-        {
-            SyncHeightSliderToOverlay();
-            _config.Config.OverlayHeight = Math.Round(BoxHeightSlider.Value);
-        }
-
+        var auto = AutoHeightSwitch.IsChecked == true;
+        BoxHeightRow.Visibility = auto ? Visibility.Collapsed : Visibility.Visible;
+        if (_suppressSettings) return;
         _config.Config.OverlayAutoHeight = auto;
-        UpdateSizeLabels();
         _overlay.ApplySize();
-        UpdatePreview();
         ScheduleSave();
-
-        if (auto)
-        {
-            Dispatcher.BeginInvoke(new Action(SyncHeightSliderToOverlay), DispatcherPriority.Loaded);
-        }
     }
 
-    private void SyncHeightSliderToOverlay()
+    private void OnBackgroundOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        var rendered = _overlay.RenderedHeight;
-        if (rendered <= 0 && PreviewPanel.ActualHeight > 0)
-        {
-            rendered = PreviewPanel.ActualHeight + 8;
-        }
-
-        if (rendered <= 0)
-        {
-            return;
-        }
-
-        var value = Math.Clamp(Math.Round(rendered), BoxHeightSlider.Minimum, BoxHeightSlider.Maximum);
-        if (Math.Abs(BoxHeightSlider.Value - value) < 0.5)
-        {
-            return;
-        }
-
-        BoxHeightSlider.Value = value;
-        UpdateSizeLabels();
+        var value = (int)Math.Round(e.NewValue);
+        if (BackgroundOpacityValue != null) BackgroundOpacityValue.Text = $"{value}%";
+        if (_suppressSettings) return;
+        _config.Config.OverlayBackgroundOpacity = value;
+        _config.Config.BackgroundOpacityCustomized = true;
+        _overlay.ApplySettings();
+        UpdatePreviewAppearance();
+        ScheduleSave();
     }
 
-    private void UpdateSizeLabels()
+    private void OnOffsetNudgeClick(object sender, RoutedEventArgs e)
     {
-        BoxWidthValue.Text = Math.Round(BoxWidthSlider.Value).ToString("0");
-        BoxHeightValue.Text = AutoHeightCheck.IsChecked == true
-            ? "自动"
-            : Math.Round(BoxHeightSlider.Value).ToString("0");
+        if (sender is not Button { Tag: string raw } || !int.TryParse(raw, out var delta)) return;
+        _lyrics.NudgeOffsetMs(delta);
+        UpdateOffsetUi();
+        ShowSavedToast(UiText.FormatOffset(_lyrics.GetActiveOffsetMs(out _)));
+    }
+
+    private void OnOffsetReset(object sender, RoutedEventArgs e)
+    {
+        _lyrics.ResetCurrentOffset();
+        UpdateOffsetUi();
+        ShowSavedToast("已重置时间偏移");
+    }
+
+    private void OnApplyOffsetGlobalClick(object sender, RoutedEventArgs e)
+    {
+        var active = _lyrics.GetActiveOffsetMs(out _);
+        _lyrics.SetGlobalOffsetMs(active);
+        UpdateOffsetUi();
+        ShowSavedToast("已设为全局默认偏移");
     }
 
     private void OnAutoStartChanged(object sender, RoutedEventArgs e)
     {
-        if (_suppressSettings)
-        {
-            return;
-        }
-
-        var enabled = AutoStartCheck.IsChecked == true;
-        if (_config.Config.AutoStart == enabled)
-        {
-            return;
-        }
-
-        _config.Config.AutoStart = enabled;
-        _config.Save();
-
+        if (_suppressSettings) return;
+        var enabled = AutoStartSwitch.IsChecked == true;
         try
         {
             _startup.SetEnabled(enabled);
+            _config.Config.AutoStart = enabled;
+            ScheduleSave();
         }
         catch (Exception ex)
         {
-            WpfMessageBox.Show(this, $"设置开机启动失败：{ex.Message}", "BiliLyrics", MessageBoxButton.OK, MessageBoxImage.Warning);
+            _suppressSettings = true;
+            AutoStartSwitch.IsChecked = !enabled;
+            _suppressSettings = false;
+            WpfMessageBox.Show(this, $"无法修改开机自启：{ex.Message}", "BiliLyrics", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
-    private void OnAdjustClick(object sender, RoutedEventArgs e)
+    private void OnAppThemeChanged(object sender, RoutedEventArgs e)
     {
-        if (_adjusting)
-        {
-            EndAdjustment();
-            return;
-        }
-
-        _adjusting = true;
-        _lyrics.IsAdjusting = true;
-        AdjustButton.Content = "完成调整";
-        _overlay.BeginAdjustment();
+        if (_suppressSettings || sender is not RadioButton { Tag: string mode }) return;
+        _config.Config.AppThemeMode = mode;
+        ThemeManager.SetMode(mode);
+        ScheduleSave();
     }
 
-    private void EndAdjustment()
+    private void OnFadeOnHoverChanged(object sender, RoutedEventArgs e)
     {
-        if (!_adjusting)
-        {
-            return;
-        }
-
-        _adjusting = false;
-        _lyrics.IsAdjusting = false;
-        AdjustButton.Content = "调整位置";
-        _overlay.EndAdjustment();
+        if (_suppressSettings) return;
+        _config.Config.FadeOnHover = FadeOnHoverSwitch.IsChecked == true;
+        _overlay.ApplySettings();
+        ScheduleSave();
     }
 
-    private readonly record struct StylePreset(string Tag, int Size, int Weight);
+    private void OnReduceMotionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettings) return;
+        _config.Config.ReduceMotion = ReduceMotionSwitch.IsChecked == true;
+        ScheduleSave();
+    }
+
+    private void OnAutoUpdateChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettings) return;
+        _config.Config.AutoCheckUpdates = AutoUpdateSwitch.IsChecked == true;
+        ScheduleSave();
+    }
+
+    private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButton.Content = "检查中…";
+        try
+        {
+            var info = await _updater.CheckForUpdateAsync();
+            if (info == null)
+            {
+                ShowSavedToast($"当前已是最新版本 {UpdateService.CurrentVersionText}");
+            }
+            else
+            {
+                _latestUpdate = info;
+                _config.Config.SkippedUpdateVersion = null;
+                UpdateBannerTitle.Text = $"发现新版本 {info.TagName}";
+                UpdateBanner.Visibility = Visibility.Visible;
+                NavHome.IsChecked = true;
+            }
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+            CheckUpdateButton.Content = "检查更新";
+        }
+    }
+
+    private void OnOpenUpdateUrlClick(object sender, RoutedEventArgs e)
+    {
+        var url = _latestUpdate?.HtmlUrl ?? "https://github.com/xhy214/BiliLyrics/releases/latest";
+        OpenExternalUrl(url);
+    }
+
+    private void OnDismissUpdateClick(object sender, RoutedEventArgs e)
+    {
+        UpdateBanner.Visibility = Visibility.Collapsed;
+        if (_latestUpdate != null)
+        {
+            _config.Config.SkippedUpdateVersion = _latestUpdate.TagName;
+            _config.Save();
+        }
+    }
+
+    private void OnOpenDataDirClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataDirectory);
+            Process.Start(new ProcessStartInfo("explorer.exe", AppPaths.DataDirectory) { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnOpenGitHubClick(object sender, RoutedEventArgs e)
+    {
+        OpenExternalUrl("https://github.com/xhy214/BiliLyrics");
+    }
+
+    private static void OpenExternalUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+    }
+
+    private static MediaColor ParseColor(string? hex, MediaColor fallback)
+    {
+        try
+        {
+            return (MediaColor)MediaColorConverter.ConvertFromString(hex ?? "");
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private static SolidColorBrush CreateBrush(string? hex)
+    {
+        var brush = new SolidColorBrush(ParseColor(hex, Colors.White));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static SolidColorBrush CreateAlphaBrush(string? hex, double alphaScale)
+    {
+        var color = ParseColor(hex, Colors.Black);
+        var alpha = (byte)Math.Round(Math.Clamp(alphaScale, 0, 1) * color.A);
+        var brush = new SolidColorBrush(MediaColor.FromArgb(alpha, color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
+    }
+
+    private readonly record struct StylePreset(string Tag, double Size, int Weight);
 }

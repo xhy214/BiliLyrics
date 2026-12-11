@@ -61,6 +61,13 @@ public sealed class LyricsController : IDisposable
               return value === null || value === undefined ? null : String(value);
             };
             const url = new URL(location.href);
+            let cover = fromManifest('cover') || fromManifest('pic');
+            if (!cover) {
+              try {
+                const og = document.querySelector('meta[property="og:image"]');
+                if (og && og.content) cover = og.content;
+              } catch (error) { }
+            }
             return JSON.stringify({
               ok: true,
               t: time,
@@ -68,6 +75,7 @@ public sealed class LyricsController : IDisposable
               paused: paused,
               rate: rate,
               title: (document.title || '').slice(0, 300),
+              cover: cover ? String(cover).slice(0, 500) : null,
               bvid: fromManifest('bvid') || url.searchParams.get('bvid'),
               aid: fromManifest('aid') || url.searchParams.get('aid'),
               cid: fromManifest('cid') || url.searchParams.get('cid'),
@@ -93,6 +101,12 @@ public sealed class LyricsController : IDisposable
     private List<LyricLine> _lines = new();
     private string? _videoKey;
     private string? _prefKey;
+    private string? _rawTitle;
+    private string? _songTitle;
+    private string? _artist;
+    private string? _coverUrl;
+    private LyricsSourceKind _sourceKind = LyricsSourceKind.None;
+    private int _consensusSourceCount;
     private volatile LoadState _loadState = LoadState.None;
     private int _loadAttempts;
     private int _noResultAttempts;
@@ -113,6 +127,7 @@ public sealed class LyricsController : IDisposable
 
     private volatile bool _mainWindowVisible;
     private volatile bool _adjusting;
+    private volatile bool _manualHidden;
 
     public LyricsController(BilibiliClientService client, ConfigService config)
     {
@@ -121,6 +136,23 @@ public sealed class LyricsController : IDisposable
     }
 
     public event Action<LyricsStatus>? StatusChanged;
+
+    public event Action<NowPlayingInfo>? NowPlayingChanged;
+
+    public bool ManualHidden
+    {
+        get => _manualHidden;
+        set
+        {
+            if (_manualHidden == value) return;
+            _manualHidden = value;
+            if (value && !_adjusting)
+            {
+                SetStatus(LyricsStatus.HiddenManually);
+            }
+            NotifyNowPlayingChanged();
+        }
+    }
 
     public LyricsStatus Status
     {
@@ -182,6 +214,176 @@ public sealed class LyricsController : IDisposable
         return LyricsDisplayMode.DoubleLine;
     }
 
+    public int GetActiveOffsetMs(out bool isCustomForVideo)
+    {
+        string? videoKey;
+        lock (_gate)
+        {
+            videoKey = _videoKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(videoKey)
+            && _config.Config.VideoOffsets != null
+            && _config.Config.VideoOffsets.TryGetValue(videoKey, out var custom))
+        {
+            isCustomForVideo = true;
+            return custom;
+        }
+
+        isCustomForVideo = false;
+        return _config.Config.TimeOffsetMs;
+    }
+
+    public void SetCurrentVideoOffsetMs(int offsetMs)
+    {
+        offsetMs = Math.Clamp(offsetMs, -5000, 5000);
+        string? videoKey;
+        lock (_gate)
+        {
+            videoKey = _videoKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(videoKey))
+        {
+            _config.Config.VideoOffsets ??= new Dictionary<string, int>(StringComparer.Ordinal);
+            _config.Config.VideoOffsets[videoKey] = offsetMs;
+            TrimVideoOffsetsIfNeeded();
+        }
+        else
+        {
+            _config.Config.TimeOffsetMs = offsetMs;
+        }
+
+        _config.Save();
+        NotifyNowPlayingChanged();
+    }
+
+    public void SetGlobalOffsetMs(int offsetMs)
+    {
+        offsetMs = Math.Clamp(offsetMs, -5000, 5000);
+        _config.Config.TimeOffsetMs = offsetMs;
+        string? videoKey;
+        lock (_gate)
+        {
+            videoKey = _videoKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(videoKey) && _config.Config.VideoOffsets != null)
+        {
+            _config.Config.VideoOffsets.Remove(videoKey);
+        }
+
+        _config.Save();
+        NotifyNowPlayingChanged();
+    }
+
+    public void ResetCurrentOffset()
+    {
+        string? videoKey;
+        lock (_gate)
+        {
+            videoKey = _videoKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(videoKey)
+            && _config.Config.VideoOffsets != null
+            && _config.Config.VideoOffsets.Remove(videoKey))
+        {
+            _config.Save();
+            NotifyNowPlayingChanged();
+            return;
+        }
+
+        _config.Config.TimeOffsetMs = 0;
+        _config.Save();
+        NotifyNowPlayingChanged();
+    }
+
+    public int NudgeOffsetMs(int deltaMs)
+    {
+        var current = GetActiveOffsetMs(out _);
+        var next = Math.Clamp(current + deltaMs, -5000, 5000);
+        SetCurrentVideoOffsetMs(next);
+        return next;
+    }
+
+    private void TrimVideoOffsetsIfNeeded()
+    {
+        var map = _config.Config.VideoOffsets;
+        if (map == null || map.Count <= 200)
+        {
+            return;
+        }
+
+        foreach (var key in map.Keys.Take(map.Count - 200).ToList())
+        {
+            map.Remove(key);
+        }
+    }
+
+    public NowPlayingInfo GetNowPlaying()
+    {
+        string? videoKey;
+        string? rawTitle;
+        string? songTitle;
+        string? artist;
+        string? coverUrl;
+        LyricsSourceKind sourceKind;
+        int sourceCount;
+        double sampleTime;
+        double duration;
+        double rate;
+        bool paused;
+        bool hasSample;
+        long sampleAt;
+
+        lock (_gate)
+        {
+            videoKey = _videoKey;
+            rawTitle = _rawTitle;
+            songTitle = _songTitle;
+            artist = _artist;
+            coverUrl = _coverUrl;
+            sourceKind = _sourceKind;
+            sourceCount = _consensusSourceCount;
+            sampleTime = _sampleTime;
+            duration = _duration;
+            rate = _rate;
+            paused = _paused;
+            hasSample = _hasSample;
+            sampleAt = _sampleAt;
+        }
+
+        var now = paused || !hasSample
+            ? sampleTime
+            : sampleTime + Stopwatch.GetElapsedTime(sampleAt).TotalSeconds * (rate > 0 ? rate : 1);
+        if (duration > 0)
+        {
+            now = Math.Clamp(now, 0, duration);
+        }
+
+        var activeOffset = GetActiveOffsetMs(out var isCustom);
+        return new NowPlayingInfo(
+            videoKey,
+            rawTitle,
+            songTitle,
+            artist,
+            coverUrl,
+            sourceKind,
+            sourceCount,
+            now,
+            duration,
+            paused,
+            !string.IsNullOrWhiteSpace(videoKey) && hasSample,
+            isCustom,
+            activeOffset);
+    }
+
+    private void NotifyNowPlayingChanged()
+    {
+        NowPlayingChanged?.Invoke(GetNowPlaying());
+    }
+
     public LyricsRenderState GetRenderState()
     {
         LyricsStatus status;
@@ -208,12 +410,13 @@ public sealed class LyricsController : IDisposable
         }
 
         var adjusting = _adjusting;
-        var mainWindowVisible = _mainWindowVisible;
+        var manualHidden = _manualHidden;
         var now = paused || !hasSample
             ? sampleTime
             : sampleTime + Stopwatch.GetElapsedTime(sampleAt).TotalSeconds * (rate > 0 ? rate : 1);
 
-        var timeline = now + _config.Config.TimeOffsetMs / 1000.0;
+        var activeOffsetMs = GetActiveOffsetMs(out _);
+        var timeline = now + activeOffsetMs / 1000.0;
         if (duration > 0)
         {
             timeline = Math.Min(timeline, duration);
@@ -243,7 +446,7 @@ public sealed class LyricsController : IDisposable
                 && current != null
                 && !paused
                 && !foreground
-                && !mainWindowVisible);
+                && !manualHidden);
 
         return new LyricsRenderState(
             status,
@@ -399,15 +602,39 @@ public sealed class LyricsController : IDisposable
             || !string.Equals(pref, _prefKey, StringComparison.Ordinal))
         {
             ResetVideo();
+            var parsedQuery = SongQuery.Parse(info.Title);
             lock (_gate)
             {
                 _videoKey = key;
                 _prefKey = pref;
+                _rawTitle = parsedQuery?.CleanTitle ?? info.Title;
+                _songTitle = parsedQuery?.SongTitles.FirstOrDefault();
+                _artist = parsedQuery?.Artists.FirstOrDefault();
+                _coverUrl = NormalizeCoverUrl(info.Cover);
             }
 
             _loadState = LoadState.Loading;
             _nextLoadAt = DateTime.MinValue;
             SetStatus(LyricsStatus.Loading);
+            NotifyNowPlayingChanged();
+        }
+        else if (!string.IsNullOrWhiteSpace(info.Cover))
+        {
+            var normalizedCover = NormalizeCoverUrl(info.Cover);
+            var coverUpdated = false;
+            lock (_gate)
+            {
+                if (string.IsNullOrWhiteSpace(_coverUrl) && !string.IsNullOrWhiteSpace(normalizedCover))
+                {
+                    _coverUrl = normalizedCover;
+                    coverUpdated = true;
+                }
+            }
+
+            if (coverUpdated)
+            {
+                NotifyNowPlayingChanged();
+            }
         }
 
         if ((_loadState == LoadState.Loading && DateTime.UtcNow >= _nextLoadAt)
@@ -456,13 +683,13 @@ public sealed class LyricsController : IDisposable
             return 250;
         }
 
-        if (_mainWindowVisible)
+        if (_manualHidden)
         {
-            SetStatus(LyricsStatus.MainWindowOpen);
+            SetStatus(LyricsStatus.HiddenManually);
             return 250;
         }
 
-        var adjusted = info.Time + _config.Config.TimeOffsetMs / 1000.0;
+        var adjusted = info.Time + GetActiveOffsetMs(out _) / 1000.0;
         SetStatus(CurrentLineAt(adjusted) != null ? LyricsStatus.Showing : LyricsStatus.WaitingForLyrics);
         return 180;
     }
@@ -519,8 +746,11 @@ public sealed class LyricsController : IDisposable
             lock (_gate)
             {
                 _lines = snapshot;
+                _sourceKind = LyricsSourceKind.CcSubtitle;
+                _consensusSourceCount = 0;
                 _noResultAttempts = 0;
             }
+            NotifyNowPlayingChanged();
         }
         catch (OperationCanceledException)
         {
@@ -657,10 +887,17 @@ public sealed class LyricsController : IDisposable
                     }
 
                     _lines = timeline;
+                    _sourceKind = LyricsSourceKind.OnlineConsensus;
+                    _consensusSourceCount = consensus.Sources.Count;
+                    if (!string.IsNullOrWhiteSpace(consensus.Title))
+                    {
+                        _songTitle = consensus.Title;
+                    }
                     _loadState = LoadState.Loaded;
                     _loadAttempts = 0;
                     _noResultAttempts = 0;
                 }
+                NotifyNowPlayingChanged();
 
 #if DEBUG
                 DebugCalibration(
@@ -847,8 +1084,15 @@ public sealed class LyricsController : IDisposable
                     }
 
                     _lines = updated;
+                    _sourceKind = LyricsSourceKind.OnlineConsensus;
+                    _consensusSourceCount = result.Sources.Count;
+                    if (!string.IsNullOrWhiteSpace(result.LyricTitle))
+                    {
+                        _songTitle = result.LyricTitle;
+                    }
                     _noResultAttempts = 0;
                 }
+                NotifyNowPlayingChanged();
 
 #if DEBUG
                 DebugCalibration(
@@ -1012,12 +1256,19 @@ public sealed class LyricsController : IDisposable
             _lines = new List<LyricLine>();
             _videoKey = null;
             _prefKey = null;
+            _rawTitle = null;
+            _songTitle = null;
+            _artist = null;
+            _coverUrl = null;
+            _sourceKind = LyricsSourceKind.None;
+            _consensusSourceCount = 0;
         }
 
         _loadState = LoadState.None;
         _loadAttempts = 0;
         _noResultAttempts = 0;
         _nextLoadAt = DateTime.MinValue;
+        NotifyNowPlayingChanged();
     }
 
     private void ResetPlayback()
@@ -1046,6 +1297,27 @@ public sealed class LyricsController : IDisposable
         _cts.Dispose();
     }
 
+    private static string? NormalizeCoverUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            return "https:" + trimmed;
+        }
+
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            return "https://" + trimmed[7..];
+        }
+
+        return trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? trimmed : null;
+    }
+
     private sealed record PlayerInfo(
         bool Ok,
         double Time,
@@ -1053,6 +1325,7 @@ public sealed class LyricsController : IDisposable
         bool Paused,
         double Rate,
         string? Title,
+        string? Cover,
         string? Bvid,
         string? Aid,
         string? Cid,
@@ -1077,7 +1350,7 @@ public sealed class LyricsController : IDisposable
                 var ok = root.TryGetProperty("ok", out var okElement) && okElement.ValueKind == JsonValueKind.True;
                 if (!ok)
                 {
-                    return new PlayerInfo(false, 0, 0, true, 1, null, null, null, null, null);
+                    return new PlayerInfo(false, 0, 0, true, 1, null, null, null, null, null, null);
                 }
 
                 return new PlayerInfo(
@@ -1087,6 +1360,7 @@ public sealed class LyricsController : IDisposable
                     root.TryGetProperty("paused", out var paused) && paused.ValueKind == JsonValueKind.True,
                     GetDouble(root, "rate"),
                     GetString(root, "title"),
+                    GetString(root, "cover"),
                     GetString(root, "bvid"),
                     GetString(root, "aid"),
                     GetString(root, "cid"),

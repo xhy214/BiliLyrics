@@ -1,43 +1,58 @@
-<Window x:Class="BiliLyrics.MainWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BiliLyrics"
-        Width="500"
-        SizeToContent="Height"
-        ResizeMode="CanMinimize"
-        WindowStartupLocation="Manual"
-        Background="#F1F5F9"
-        Foreground="#0F172A"
-        FontFamily="Microsoft YaHei UI, Segoe UI"
-        TextOptions.TextFormattingMode="Display"
-        Icon="Assets/BiliLyrics.ico">
+<ui:FluentWindow x:Class="BiliLyrics.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:pres="clr-namespace:BiliLyrics.Presentation"
+                 Title="BiliLyrics"
+                 Width="820"
+                 Height="580"
+                 MinWidth="680"
+                 MinHeight="480"
+                 WindowStartupLocation="Manual"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 WindowCornerPreference="Round"
+                 FontFamily="Microsoft YaHei UI, Segoe UI"
+                 TextOptions.TextFormattingMode="Display"
+                 Icon="Assets/BiliLyrics.ico">
+
     <Window.Resources>
-        <Style x:Key="PrimaryButton" TargetType="Button">
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Height" Value="46" />
+        <Style x:Key="NavItemRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Background" Value="#00AEEC" />
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Button">
+                    <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="10"
+                                Background="Transparent"
+                                CornerRadius="{StaticResource RadiusControl}"
+                                Padding="10,0"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid>
+                                <Border x:Name="Indicator"
+                                        Width="3"
+                                        Height="16"
+                                        CornerRadius="2"
+                                        Background="{StaticResource BrandBlueBrush}"
+                                        HorizontalAlignment="Left"
+                                        Margin="-10,0,0,0"
+                                        Visibility="Collapsed" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceControlHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                             </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.72" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.55" />
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Setter TargetName="Indicator" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -45,28 +60,91 @@
             </Setter>
         </Style>
 
-        <Style x:Key="GhostButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#334155" />
+        <Style x:Key="SegmentRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="14,9" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="{DynamicResource SurfaceControlBrush}"
+                                CornerRadius="{StaticResource RadiusControl}"
+                                Margin="2"
+                                Padding="10,8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceControlHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrandBlueBrush}" />
+                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BackdropChip" TargetType="RadioButton">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="{StaticResource RadiusBadge}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceCardBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ActionPrimaryButton" TargetType="Button">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Height" Value="42" />
+            <Setter Property="Padding" Value="18,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{StaticResource BrandBlueBrush}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
-                                Background="#F1F5F9"
-                                CornerRadius="8"
-                                Margin="2"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource RadiusControl}"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#CBD5E1" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.78" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
@@ -77,276 +155,35 @@
             </Setter>
         </Style>
 
-        <Style x:Key="BackButton" TargetType="Button">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Foreground" Value="#334155" />
+        <Style x:Key="SoftButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="13,7" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="ToolTip" Value="返回主页" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceControlBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
-                                Background="#F1F5F9"
-                                CornerRadius="10"
-                                SnapsToDevicePixels="True">
-                            <Path Data="M 16 11 L 5.5 11 M 9.5 6.5 L 5 11 L 9.5 15.5"
-                                  Stroke="{TemplateBinding Foreground}"
-                                  StrokeThickness="1.6"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0" />
-                                <Setter Property="Foreground" Value="#0284C7" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#CBD5E1" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="SettingCard" TargetType="Border">
-            <Setter Property="Background" Value="White" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="BorderBrush" Value="#E7EBF1" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="16" />
-            <Setter Property="Margin" Value="0,0,0,12" />
-        </Style>
-
-        <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="#0F172A" />
-            <Setter Property="Margin" Value="2,4,0,8" />
-        </Style>
-
-        <Style x:Key="SettingLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="Foreground" Value="#475569" />
-            <Setter Property="Margin" Value="0,0,0,7" />
-        </Style>
-
-        <Style x:Key="HintText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="Foreground" Value="#94A3B8" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="LineHeight" Value="17" />
-        </Style>
-
-        <Style x:Key="ModeRadio" TargetType="RadioButton">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Foreground" Value="#334155" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd"
-                                Background="#F1F5F9"
-                                CornerRadius="8"
-                                Margin="2"
-                                Padding="0,9">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#00AEEC" />
-                                <Setter Property="Foreground" Value="White" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PreviewBackdropRadio" TargetType="RadioButton">
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Foreground" Value="#64748B" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd"
-                                Background="Transparent"
-                                CornerRadius="7">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FFFFFF" />
-                                <Setter Property="Foreground" Value="#0F172A" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="FontComboBoxItem" TargetType="ComboBoxItem">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Foreground" Value="#334155" />
-            <Setter Property="Padding" Value="12,8" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="Bd"
-                                Background="Transparent"
-                                CornerRadius="7"
-                                Margin="4,1"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource RadiusControl}"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EFF9FE" />
-                                <Setter Property="Foreground" Value="#0284C7" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="FontComboBox" TargetType="ComboBox">
-            <Setter Property="Height" Value="38" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Foreground" Value="#334155" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="MaxDropDownHeight" Value="320" />
-            <Setter Property="ItemContainerStyle" Value="{StaticResource FontComboBoxItem}" />
-            <Setter Property="ItemTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding}"
-                                   FontFamily="{Binding}"
-                                   TextTrimming="CharacterEllipsis" />
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid>
-                            <Border x:Name="Bd"
-                                    Background="#F1F5F9"
-                                    BorderBrush="Transparent"
-                                    BorderThickness="1"
-                                    CornerRadius="9"
-                                    SnapsToDevicePixels="True">
-                                <Grid Margin="12,0,11,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ContentPresenter x:Name="ContentSite"
-                                                      IsHitTestVisible="False"
-                                                      Content="{TemplateBinding SelectionBoxItem}"
-                                                      ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                      ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
-                                                      HorizontalAlignment="Left"
-                                                      VerticalAlignment="Center" />
-                                    <Path x:Name="Arrow"
-                                          Grid.Column="1"
-                                          Data="M 0 0 L 4.5 4.5 L 9 0"
-                                          Stroke="#64748B"
-                                          StrokeThickness="1.5"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          VerticalAlignment="Center"
-                                          Margin="10,0,0,0" />
-                                </Grid>
-                            </Border>
-                            <ToggleButton Focusable="False"
-                                          ClickMode="Press"
-                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border Background="Transparent" />
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-                            <Popup x:Name="PART_Popup"
-                                   Placement="Bottom"
-                                   IsOpen="{TemplateBinding IsDropDownOpen}"
-                                   AllowsTransparency="True"
-                                   Focusable="False"
-                                   PopupAnimation="Fade">
-                                <Border Background="White"
-                                        BorderBrush="#E2E8F0"
-                                        BorderThickness="1"
-                                        CornerRadius="10"
-                                        Margin="0,6,0,8"
-                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
-                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                                  HorizontalScrollBarVisibility="Disabled">
-                                        <ItemsPresenter />
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0" />
-                            </Trigger>
-                            <Trigger Property="IsDropDownOpen" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#00AEEC" />
-                                <Setter TargetName="Arrow" Property="Stroke" Value="#0284C7" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="ThemeRadio" TargetType="RadioButton">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="Foreground" Value="#334155" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Margin="3"
-                                Padding="10,8">
-                            <ContentPresenter />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#7DD3FC" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceControlHoverBrush}" />
                             </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EFF9FE" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#00AEEC" />
-                                <Setter TargetName="Bd" Property="BorderThickness" Value="1.6" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -355,615 +192,942 @@
         </Style>
     </Window.Resources>
 
-    <ScrollViewer x:Name="RootScroll"
-                  VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled">
-        <Grid>
-        <Grid x:Name="HomePanel" Margin="22,16,22,14">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+    <Grid Background="{DynamicResource SurfacePageBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="0,0,0,14">
-                <StackPanel Orientation="Horizontal">
-                    <Border Width="40" Height="40" CornerRadius="12">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#00AEEC" Offset="0" />
-                                <GradientStop Color="#FB7299" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <TextBlock Text="B"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   FontWeight="Black"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
+        <!-- Custom Fluent TitleBar -->
+        <ui:TitleBar Grid.Row="0"
+                     Height="40"
+                     ShowMaximize="True"
+                     ShowMinimize="True"
+                     Padding="14,0,0,0">
+            <ui:TitleBar.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                    <!-- Custom Brand Emblem: Mini TV + Music Note -->
+                    <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource BrandGradientBrush}">
+                        <Viewbox Width="14" Height="14">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M 7,3 L 10,6 M 17,3 L 14,6" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="13" RadiusX="3" RadiusY="3" Stroke="White" StrokeThickness="2" Fill="Transparent" />
+                                <Path Data="M 10,15 L 10,10.5 L 15,9.5 L 15,14" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <Ellipse Canvas.Left="8" Canvas.Top="13.5" Width="3" Height="2.6" Fill="White" />
+                                <Ellipse Canvas.Left="13" Canvas.Top="12.5" Width="3" Height="2.6" Fill="White" />
+                            </Canvas>
+                        </Viewbox>
                     </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="BiliLyrics" FontSize="18" FontWeight="Bold" />
-                        <TextBlock Text="哔哩哔哩桌面歌词" FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
-                    </StackPanel>
+                    <TextBlock Text="BiliLyrics"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               Margin="9,0,0,0" />
                 </StackPanel>
-            </Grid>
+            </ui:TitleBar.Header>
+        </ui:TitleBar>
 
-            <Border Grid.Row="1"
-                    Background="White"
-                    CornerRadius="14"
-                    Padding="16,13"
-                    BorderBrush="#E7EBF1"
-                    BorderThickness="1">
+        <!-- Main Shell: Left Navigation + Right Content -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="178" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SurfaceSidebarBrush}"
+                    BorderBrush="{DynamicResource SurfaceBorderSubtleBrush}"
+                    BorderThickness="0,1,1,0"
+                    Padding="10,14,10,12">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Ellipse x:Name="StatusDot"
-                             Width="12"
-                             Height="12"
-                             Fill="#00AEEC"
-                             VerticalAlignment="Center"
-                             Margin="0,0,12,0" />
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="StatusTitle" FontSize="16" FontWeight="SemiBold" />
-                        <TextBlock x:Name="StatusDetail"
-                                   FontSize="12.5"
-                                   Foreground="#64748B"
-                                   TextWrapping="Wrap"
-                                   LineHeight="19"
-                                   Margin="0,4,0,0" />
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0">
+                        <RadioButton x:Name="NavHome"
+                                     GroupName="MainNav"
+                                     Style="{StaticResource NavItemRadio}"
+                                     IsChecked="True"
+                                     Checked="OnNavChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Home24" FontSize="16" Margin="0,0,10,0" />
+                                <TextBlock Text="主页" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavStyle"
+                                     GroupName="MainNav"
+                                     Style="{StaticResource NavItemRadio}"
+                                     Checked="OnNavChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="TextFont24" FontSize="16" Margin="0,0,10,0" />
+                                <TextBlock Text="歌词样式" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavSync"
+                                     GroupName="MainNav"
+                                     Style="{StaticResource NavItemRadio}"
+                                     Checked="OnNavChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Clock24" FontSize="16" Margin="0,0,10,0" />
+                                <TextBlock Text="时间同步" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavGeneral"
+                                     GroupName="MainNav"
+                                     Style="{StaticResource NavItemRadio}"
+                                     Checked="OnNavChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Settings24" FontSize="16" Margin="0,0,10,0" />
+                                <TextBlock Text="常规设置" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavAbout"
+                                     GroupName="MainNav"
+                                     Style="{StaticResource NavItemRadio}"
+                                     Checked="OnNavChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Info24" FontSize="16" Margin="0,0,10,0" />
+                                <TextBlock Text="关于" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
-                    <Button Grid.Column="2"
-                            Style="{StaticResource GhostButton}"
-                            Content="设置"
-                            VerticalAlignment="Center"
-                            Margin="12,0,0,0"
-                            Click="OnOpenSettingsClick" />
-                </Grid>
-            </Border>
 
-            <Button x:Name="ActionButton"
-                    Grid.Row="2"
-                    Style="{StaticResource PrimaryButton}"
-                    Margin="0,12,0,0"
-                    Click="OnActionClick" />
-
-            <Border Grid.Row="3"
-                    Background="White"
-                    CornerRadius="14"
-                    Padding="16,11"
-                    BorderBrush="#E7EBF1"
-                    BorderThickness="1"
-                    Margin="0,10,0,0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="桌面歌词" FontSize="11.5" Foreground="#64748B" />
-                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                            <Ellipse x:Name="LyricsDot"
+                    <!-- Bottom Connection Pill -->
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource SurfaceCardBrush}"
+                            BorderBrush="{DynamicResource SurfaceBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource RadiusControl}"
+                            Padding="10,8">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="SidebarDot"
                                      Width="8"
                                      Height="8"
-                                     Fill="#94A3B8"
+                                     Fill="{StaticResource SemanticMutedBrush}"
                                      VerticalAlignment="Center"
-                                     Margin="0,0,7,0" />
-                            <TextBlock x:Name="LyricsStatusText"
-                                       FontSize="13"
-                                       Foreground="#334155"
+                                     Margin="0,0,8,0" />
+                            <TextBlock x:Name="SidebarStatusText"
+                                       Text="检测中…"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center" />
                         </StackPanel>
-                    </StackPanel>
-                    <Button x:Name="AdjustButton"
-                            Grid.Column="1"
-                            Style="{StaticResource GhostButton}"
-                            Content="调整位置"
-                            VerticalAlignment="Center"
-                            Click="OnAdjustClick" />
+                    </Border>
                 </Grid>
             </Border>
 
-            <Border Grid.Row="4"
-                    Background="White"
-                    CornerRadius="14"
-                    Padding="16,11"
-                    BorderBrush="#E7EBF1"
-                    BorderThickness="1"
-                    Margin="0,10,0,0">
+            <!-- Right Content Host -->
+            <Border Grid.Column="1"
+                    BorderBrush="{DynamicResource SurfaceBorderSubtleBrush}"
+                    BorderThickness="0,1,0,0">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="哔哩哔哩客户端" FontSize="11.5" Foreground="#64748B" />
-                        <TextBlock x:Name="PathText"
-                                   FontSize="12.5"
-                                   Margin="0,4,10,0"
-                                   TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <Button x:Name="BrowseButton"
-                            Grid.Column="1"
-                            Style="{StaticResource GhostButton}"
-                            Content="浏览…"
-                            VerticalAlignment="Center"
-                            Click="OnBrowseClick" />
+                    <!-- ==================== PAGE 1: HOME ==================== -->
+                    <ScrollViewer x:Name="PageHome"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="24,20,24,24">
+                        <StackPanel MaxWidth="620">
+                            <Grid Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="主页" Style="{StaticResource PageHeaderText}" />
+                                    <TextBlock Text="哔哩哔哩在后台播放时，歌词会自动浮现在桌面上。"
+                                               Style="{StaticResource CaptionText}"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Storage Warning Banner -->
+                            <Border x:Name="StorageWarningCard"
+                                    Visibility="Collapsed"
+                                    Background="#18F59E0B"
+                                    BorderBrush="#55F59E0B"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource RadiusCard}"
+                                    Padding="14,11"
+                                    Margin="0,0,0,12">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="Warning24" Foreground="{StaticResource SemanticWarningBrush}" FontSize="18" VerticalAlignment="Top" Margin="0,1,10,0" />
+                                    <TextBlock x:Name="StorageWarningText"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Update Available Banner -->
+                            <Border x:Name="UpdateBanner"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource AccentSoftBrush}"
+                                    BorderBrush="{StaticResource BrandBlueBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource RadiusCard}"
+                                    Padding="14,10"
+                                    Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:SymbolIcon Symbol="ArrowDownload24" Foreground="{StaticResource BrandBlueBrush}" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="UpdateBannerTitle" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="点击查看新版本内容并下载更新" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource SoftButton}" Content="前往下载" Click="OnOpenUpdateUrlClick" Margin="0,0,6,0" />
+                                        <Button Style="{StaticResource SoftButton}" Content="忽略" Click="OnDismissUpdateClick" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Connection Guide Card (Shown ONLY when not connected) -->
+                            <Border x:Name="ConnectCard" Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse x:Name="StatusDot"
+                                                 Width="12"
+                                                 Height="12"
+                                                 Fill="{StaticResource BrandBlueBrush}"
+                                                 VerticalAlignment="Center"
+                                                 Margin="0,0,12,0" />
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock x:Name="StatusTitle" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock x:Name="StatusDetail" Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Button x:Name="ActionButton"
+                                            Style="{StaticResource ActionPrimaryButton}"
+                                            Margin="0,14,0,0"
+                                            Click="OnActionClick" />
+                                    <Grid x:Name="MissingClientRow" Visibility="Collapsed" Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="未自动找到哔哩哔哩客户端，请手动选择 哔哩哔哩.exe"
+                                                   FontSize="12"
+                                                   Foreground="{StaticResource SemanticWarningBrush}"
+                                                   VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" />
+                                        <Button Grid.Column="1"
+                                                Style="{StaticResource SoftButton}"
+                                                Content="浏览…"
+                                                Click="OnBrowseClick"
+                                                Margin="10,0,0,0" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Now Playing Card (Hero card when connected) -->
+                            <Border x:Name="NowPlayingCard" Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <!-- Top status row -->
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="LyricsDot"
+                                                     Width="8"
+                                                     Height="8"
+                                                     Fill="{StaticResource SemanticSuccessBrush}"
+                                                     VerticalAlignment="Center"
+                                                     Margin="0,0,8,0" />
+                                            <TextBlock x:Name="LyricsStatusText"
+                                                       Text="正在等待 B 站播放"
+                                                       FontSize="12.5"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <Border x:Name="SourceBadgeBorder"
+                                                    CornerRadius="{StaticResource RadiusBadge}"
+                                                    Padding="8,3"
+                                                    Background="{DynamicResource SurfaceControlBrush}"
+                                                    Visibility="Collapsed">
+                                                <TextBlock x:Name="SourceBadgeText"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Border>
+                                            <Border x:Name="CalibratedBadge"
+                                                    CornerRadius="{StaticResource RadiusBadge}"
+                                                    Padding="7,3"
+                                                    Margin="6,0,0,0"
+                                                    Background="{DynamicResource AccentSoftBrush}"
+                                                    Visibility="Collapsed">
+                                                <TextBlock Text="已校准"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentTextBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Active Track Info -->
+                                    <Grid x:Name="TrackInfoGrid" Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Width="68" Height="68" CornerRadius="10" ClipToBounds="True" Background="{StaticResource BrandGradientBrush}">
+                                            <Grid>
+                                                <ui:SymbolIcon Symbol="MusicNote224" FontSize="26" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.9" />
+                                                <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                                            </Grid>
+                                        </Border>
+
+                                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="SongTitleText"
+                                                       FontSize="16"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="ArtistText"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,3,0,0" />
+                                            <TextBlock x:Name="RawTitleText"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Empty State -->
+                                    <Border x:Name="EmptyTrackState"
+                                            Background="{DynamicResource SurfaceControlBrush}"
+                                            CornerRadius="{StaticResource RadiusControl}"
+                                            Padding="18,22">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <ui:SymbolIcon Symbol="MusicNote224" FontSize="26" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                            <TextBlock Text="正在等待哔哩哔哩播放视频"
+                                                       FontSize="13.5"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       HorizontalAlignment="Center"
+                                                       Margin="0,8,0,0" />
+                                            <TextBlock Text="在客户端播放任意带字幕或歌曲视频，歌词会自动出现"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       HorizontalAlignment="Center"
+                                                       Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Live Lyric Snippet & Progress -->
+                                    <Border x:Name="LiveSnippetBox"
+                                            Visibility="Collapsed"
+                                            Background="{DynamicResource SurfaceControlBrush}"
+                                            CornerRadius="{StaticResource RadiusControl}"
+                                            Padding="14,12"
+                                            Margin="0,14,0,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="HomeCurrentLyric"
+                                                       FontSize="14.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="HomeNextLyric"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,4,0,0" />
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="HomeTimeCurrent" Text="00:00" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                                <ProgressBar x:Name="HomeProgressBar"
+                                                             Grid.Column="1"
+                                                             Height="4"
+                                                             Minimum="0"
+                                                             Maximum="100"
+                                                             Margin="10,0"
+                                                             VerticalAlignment="Center" />
+                                                <TextBlock x:Name="HomeTimeTotal" Grid.Column="2" Text="00:00" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Quick Actions -->
+                                    <WrapPanel Margin="0,14,0,0">
+                                        <Button x:Name="AdjustButton"
+                                                Style="{StaticResource SoftButton}"
+                                                Margin="0,0,8,0"
+                                                Click="OnAdjustClick">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="Drag24" FontSize="14" Margin="0,0,6,0" />
+                                                <TextBlock x:Name="AdjustButtonText" Text="调整歌词位置" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button x:Name="ToggleHideButton"
+                                                Style="{StaticResource SoftButton}"
+                                                Margin="0,0,8,0"
+                                                Click="OnToggleHideLyricsClick">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon x:Name="ToggleHideIcon" Symbol="EyeOff24" FontSize="14" Margin="0,0,6,0" />
+                                                <TextBlock x:Name="ToggleHideText" Text="隐藏歌词" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button Style="{StaticResource SoftButton}"
+                                                Click="OnJumpToSyncClick">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="Clock24" FontSize="14" Margin="0,0,6,0" />
+                                                <TextBlock Text="微调时间" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Quick Tip -->
+                            <TextBlock Text="提示：关闭主窗口后程序会驻留系统托盘，右键托盘图标可快速隐藏歌词、切换模式或微调时间。"
+                                       Style="{StaticResource CaptionText}"
+                                       Margin="2,2,0,0" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ==================== PAGE 2: STYLE ==================== -->
+                    <Grid x:Name="PageStyle" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Sticky Live Preview Header -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource SurfacePageBrush}"
+                                BorderBrush="{DynamicResource SurfaceBorderSubtleBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="24,16,24,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="歌词样式" Style="{StaticResource PageHeaderText}" />
+                                        <Border x:Name="PreviewModeBadge"
+                                                CornerRadius="{StaticResource RadiusBadge}"
+                                                Background="{DynamicResource AccentSoftBrush}"
+                                                Padding="8,2"
+                                                Margin="10,0,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="PreviewModeBadgeText"
+                                                       Text="示例预览"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentTextBrush}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <Border Background="{DynamicResource SurfaceControlBrush}"
+                                            BorderBrush="{DynamicResource SurfaceBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource RadiusControl}"
+                                            Padding="2"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="PreviewLight" GroupName="PreviewBg" Content="浅底" Style="{StaticResource BackdropChip}" Checked="OnPreviewBackdropChanged" />
+                                            <RadioButton x:Name="PreviewDark" GroupName="PreviewBg" Content="深底" Style="{StaticResource BackdropChip}" Checked="OnPreviewBackdropChanged" />
+                                            <RadioButton x:Name="PreviewWallpaper" GroupName="PreviewBg" Content="壁纸" Style="{StaticResource BackdropChip}" IsChecked="True" Checked="OnPreviewBackdropChanged" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <Border x:Name="PreviewStage"
+                                        Height="118"
+                                        CornerRadius="{StaticResource RadiusCard}"
+                                        BorderBrush="{DynamicResource SurfaceBorderBrush}"
+                                        BorderThickness="1"
+                                        ClipToBounds="True">
+                                    <Border x:Name="PreviewPanel"
+                                            Margin="12,10"
+                                            CornerRadius="14"
+                                            Padding="16,10"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            ClipToBounds="True">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid HorizontalAlignment="Center">
+                                                <pres:OutlinedTextBlock x:Name="PreviewCurrentBase"
+                                                                        Text="时间再按下许多次快门"
+                                                                        TextAlignment="Center" />
+                                                <pres:OutlinedTextBlock x:Name="PreviewCurrentHighlight"
+                                                                        Text="时间再按下许多次快门"
+                                                                        TextAlignment="Center"
+                                                                        IsHitTestVisible="False"
+                                                                        Visibility="Collapsed" />
+                                            </Grid>
+                                            <pres:OutlinedTextBlock x:Name="PreviewNextText"
+                                                                    Grid.Row="1"
+                                                                    Text="沉默里听见转动的秒针"
+                                                                    HorizontalAlignment="Center"
+                                                                    TextAlignment="Center"
+                                                                    Opacity="0.72"
+                                                                    Margin="0,6,0,0" />
+                                        </Grid>
+                                    </Border>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Scrollable Style Controls -->
+                        <ScrollViewer Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="24,16,24,24">
+                            <StackPanel>
+                                <!-- Display Mode -->
+                                <TextBlock Text="显示模式" Style="{StaticResource SectionHeaderText}" />
+                                <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14" Padding="10">
+                                    <UniformGrid Columns="3">
+                                        <RadioButton x:Name="ModeSingle" GroupName="DisplayMode" Content="单行" Style="{StaticResource SegmentRadio}" Checked="OnModeChanged" />
+                                        <RadioButton x:Name="ModeDouble" GroupName="DisplayMode" Content="双行" Style="{StaticResource SegmentRadio}" Checked="OnModeChanged" />
+                                        <RadioButton x:Name="ModeKaraoke" GroupName="DisplayMode" Content="卡拉 OK" Style="{StaticResource SegmentRadio}" Checked="OnModeChanged" />
+                                    </UniformGrid>
+                                </Border>
+
+                                <!-- Themes (Data-Driven 6 Stylized Themes) -->
+                                <TextBlock Text="悬浮窗主题" Style="{StaticResource SectionHeaderText}" />
+                                <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14" Padding="12">
+                                    <UniformGrid x:Name="ThemeGrid" Columns="3" />
+                                </Border>
+
+                                <!-- Typography & Stroke -->
+                                <TextBlock Text="文字与描边" Style="{StaticResource SectionHeaderText}" />
+                                <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="字体" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="FontCombo"
+                                                      Grid.Column="1"
+                                                      SelectionChanged="OnFontChanged">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding}" FontFamily="{Binding}" FontSize="13" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1" Text="歌词 Lyrics" FontFamily="{Binding}" FontSize="12" Opacity="0.6" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="字号预设" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <UniformGrid Grid.Column="1" Columns="4" Margin="-2,0">
+                                                <RadioButton x:Name="StyleSmall" GroupName="StylePreset" Tag="small" Content="小" Style="{StaticResource SegmentRadio}" Checked="OnStylePresetChanged" />
+                                                <RadioButton x:Name="StyleStandard" GroupName="StylePreset" Tag="standard" Content="标准" Style="{StaticResource SegmentRadio}" Checked="OnStylePresetChanged" />
+                                                <RadioButton x:Name="StyleLarge" GroupName="StylePreset" Tag="large" Content="大" Style="{StaticResource SegmentRadio}" Checked="OnStylePresetChanged" />
+                                                <RadioButton x:Name="StyleXLarge" GroupName="StylePreset" Tag="xlarge" Content="特大" Style="{StaticResource SegmentRadio}" Checked="OnStylePresetChanged" />
+                                            </UniformGrid>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="44" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="自定义字号" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <Slider x:Name="FontSizeSlider" Grid.Column="1" Minimum="18" Maximum="72" TickFrequency="2" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnFontSizeSliderChanged" />
+                                            <TextBlock x:Name="FontSizeValue" Grid.Column="2" TextAlignment="Right" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="文字描边" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <UniformGrid Grid.Column="1" Columns="3" Margin="-2,0">
+                                                <RadioButton x:Name="StrokeNone" GroupName="StrokeLevel" Tag="none" Content="无" Style="{StaticResource SegmentRadio}" Checked="OnStrokeLevelChanged" />
+                                                <RadioButton x:Name="StrokeThin" GroupName="StrokeLevel" Tag="thin" Content="细描边" Style="{StaticResource SegmentRadio}" Checked="OnStrokeLevelChanged" />
+                                                <RadioButton x:Name="StrokeThick" GroupName="StrokeLevel" Tag="thick" Content="粗描边" Style="{StaticResource SegmentRadio}" Checked="OnStrokeLevelChanged" />
+                                            </UniformGrid>
+                                        </Grid>
+
+                                        <TextBlock Text="普通歌词颜色" Style="{StaticResource CaptionText}" Margin="0,0,0,8" />
+                                        <WrapPanel x:Name="TextColorPanel" Margin="0,0,0,10" />
+
+                                        <TextBlock Text="卡拉 OK 高亮颜色" Style="{StaticResource CaptionText}" Margin="0,0,0,8" />
+                                        <WrapPanel x:Name="HighlightColorPanel" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Box Size & Opacity -->
+                                <TextBlock Text="歌词框尺寸与背景" Style="{StaticResource SectionHeaderText}" />
+                                <Border Style="{StaticResource BiliCard}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="48" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="宽度" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <Slider x:Name="BoxWidthSlider" Grid.Column="1" Minimum="320" Maximum="1400" TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnBoxWidthChanged" />
+                                            <TextBlock x:Name="BoxWidthValue" Grid.Column="2" TextAlignment="Right" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="高度随歌词自适应" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <ui:ToggleSwitch x:Name="AutoHeightSwitch" Grid.Column="1" Checked="OnAutoHeightChanged" Unchecked="OnAutoHeightChanged" />
+                                        </Grid>
+
+                                        <Grid x:Name="BoxHeightRow" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="48" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="固定高度" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <Slider x:Name="BoxHeightSlider" Grid.Column="1" Minimum="60" Maximum="600" TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnBoxHeightChanged" />
+                                            <TextBlock x:Name="BoxHeightValue" Grid.Column="2" TextAlignment="Right" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="48" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="背景不透明度" Style="{StaticResource FieldLabelText}" VerticalAlignment="Center" />
+                                            <Slider x:Name="BackgroundOpacitySlider" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnBackgroundOpacityChanged" />
+                                            <TextBlock x:Name="BackgroundOpacityValue" Grid.Column="2" TextAlignment="Right" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <TextBlock x:Name="OpacityHintText"
+                                                   Style="{StaticResource CaptionText}"
+                                                   Margin="0,6,0,0"
+                                                   Text="0% 为完全无底框；切换主题时自动使用主题推荐不透明度。" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- ==================== PAGE 3: SYNC ==================== -->
+                    <ScrollViewer x:Name="PageSync"
+                                  Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="24,20,24,24">
+                        <StackPanel MaxWidth="620">
+                            <TextBlock Text="时间同步" Style="{StaticResource PageHeaderText}" />
+                            <TextBlock Text="调整歌词出现的时间，修改会立即反映在桌面悬浮窗上。"
+                                       Style="{StaticResource CaptionText}"
+                                       Margin="0,4,0,16" />
+
+                            <!-- Live Sync Monitor Card -->
+                            <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <TextBlock Text="当前实时歌词" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="SyncTrackLabel" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+                                    </Grid>
+                                    <Border Background="{DynamicResource SurfaceControlBrush}"
+                                            CornerRadius="{StaticResource RadiusControl}"
+                                            Padding="16,14">
+                                        <StackPanel>
+                                            <TextBlock x:Name="SyncCurrentLyric"
+                                                       Text="播放视频后这里会实时显示当前歌词"
+                                                       FontSize="16"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       HorizontalAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       TextAlignment="Center" />
+                                            <TextBlock x:Name="SyncNextLyric"
+                                                       Text=""
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       HorizontalAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       TextAlignment="Center"
+                                                       Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Stepper Offset Controller -->
+                            <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <StackPanel>
+                                            <TextBlock x:Name="OffsetValue"
+                                                       Text="无偏移"
+                                                       FontSize="20"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock x:Name="OffsetScopeText"
+                                                       Text="作用于全局默认"
+                                                       Style="{StaticResource CaptionText}"
+                                                       Margin="0,3,0,0" />
+                                        </StackPanel>
+                                        <Button HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource SoftButton}"
+                                                Content="恢复 0 秒"
+                                                Click="OnOffsetReset" />
+                                    </Grid>
+
+                                    <UniformGrid Columns="4" Margin="-3,0">
+                                        <Button Style="{StaticResource SoftButton}" Margin="3" Padding="0,11" Content="延后 0.5 秒" Tag="-500" Click="OnOffsetNudgeClick" />
+                                        <Button Style="{StaticResource SoftButton}" Margin="3" Padding="0,11" Content="延后 0.1 秒" Tag="-100" Click="OnOffsetNudgeClick" />
+                                        <Button Style="{StaticResource SoftButton}" Margin="3" Padding="0,11" Content="提前 0.1 秒" Tag="100" Click="OnOffsetNudgeClick" />
+                                        <Button Style="{StaticResource SoftButton}" Margin="3" Padding="0,11" Content="提前 0.5 秒" Tag="500" Click="OnOffsetNudgeClick" />
+                                    </UniformGrid>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                        <Button x:Name="ApplyOffsetGlobalButton"
+                                                Style="{StaticResource SoftButton}"
+                                                Content="将当前偏移设为全局默认"
+                                                Click="OnApplyOffsetGlobalClick" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource BiliCard}">
+                                <StackPanel>
+                                    <TextBlock Text="按视频自动记忆" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,6,0,0"
+                                               Text="不同 UP 主的字幕或音频起音偏移各不相同。播放视频时调整的偏移会自动按视频记住，切换到其他视频时自动恢复全局默认值，不会互相干扰。" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ==================== PAGE 4: GENERAL ==================== -->
+                    <ScrollViewer x:Name="PageGeneral"
+                                  Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="24,20,24,24">
+                        <StackPanel MaxWidth="620">
+                            <TextBlock Text="常规设置" Style="{StaticResource PageHeaderText}" Margin="0,0,0,16" />
+
+                            <TextBlock Text="外观与启动" Style="{StaticResource SectionHeaderText}" />
+                            <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="开机时自动运行 BiliLyrics" Style="{StaticResource FieldLabelText}" />
+                                            <TextBlock Text="开机后静默进入系统托盘，不弹出主窗口" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <ui:ToggleSwitch x:Name="AutoStartSwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnAutoStartChanged" Unchecked="OnAutoStartChanged" />
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SurfaceBorderSubtleBrush}" Margin="0,0,0,14" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="220" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="窗口主题外观" Style="{StaticResource FieldLabelText}" />
+                                            <TextBlock Text="主窗口与托盘菜单的浅色 / 深色模式" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <UniformGrid Grid.Column="1" Columns="3" VerticalAlignment="Center">
+                                            <RadioButton x:Name="AppThemeSystem" GroupName="AppTheme" Tag="system" Content="跟随系统" Style="{StaticResource SegmentRadio}" Checked="OnAppThemeChanged" />
+                                            <RadioButton x:Name="AppThemeLight" GroupName="AppTheme" Tag="light" Content="浅色" Style="{StaticResource SegmentRadio}" Checked="OnAppThemeChanged" />
+                                            <RadioButton x:Name="AppThemeDark" GroupName="AppTheme" Tag="dark" Content="深色" Style="{StaticResource SegmentRadio}" Checked="OnAppThemeChanged" />
+                                        </UniformGrid>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="悬浮窗交互" Style="{StaticResource SectionHeaderText}" />
+                            <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="鼠标靠近时自动淡化歌词" Style="{StaticResource FieldLabelText}" />
+                                            <TextBlock Text="保持完全鼠标穿透不拦截点击，同时让歌词下方内容清晰可见" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <ui:ToggleSwitch x:Name="FadeOnHoverSwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnFadeOnHoverChanged" Unchecked="OnFadeOnHoverChanged" />
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SurfaceBorderSubtleBrush}" Margin="0,0,0,14" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="减少动画效果" Style="{StaticResource FieldLabelText}" />
+                                            <TextBlock Text="关闭换句上移动效，仅保留柔和淡入淡出" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <ui:ToggleSwitch x:Name="ReduceMotionSwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnReduceMotionChanged" Unchecked="OnReduceMotionChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="客户端与更新" Style="{StaticResource SectionHeaderText}" />
+                            <Border Style="{StaticResource BiliCard}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="哔哩哔哩客户端路径" Style="{StaticResource FieldLabelText}" />
+                                            <TextBlock x:Name="PathText" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" Margin="0,3,10,0" />
+                                        </StackPanel>
+                                        <Button x:Name="BrowseButton" Grid.Column="1" Style="{StaticResource SoftButton}" Content="浏览…" VerticalAlignment="Center" Click="OnBrowseClick" />
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SurfaceBorderSubtleBrush}" Margin="0,0,0,14" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="自动检查更新" Style="{StaticResource FieldLabelText}" />
+                                            <TextBlock Text="仅向 GitHub 获取最新版本号，不上传任何个人数据" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <ui:ToggleSwitch x:Name="AutoUpdateSwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnAutoUpdateChanged" Unchecked="OnAutoUpdateChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ==================== PAGE 5: ABOUT ==================== -->
+                    <ScrollViewer x:Name="PageAbout"
+                                  Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="24,20,24,24">
+                        <StackPanel MaxWidth="620">
+                            <TextBlock Text="关于" Style="{StaticResource PageHeaderText}" Margin="0,0,0,16" />
+
+                            <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="48" Height="48" CornerRadius="12" Background="{StaticResource BrandGradientBrush}">
+                                        <Viewbox Width="28" Height="28">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M 7,3 L 10,6 M 17,3 L 14,6" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                <Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="13" RadiusX="3" RadiusY="3" Stroke="White" StrokeThickness="2" Fill="Transparent" />
+                                                <Path Data="M 10,15 L 10,10.5 L 15,9.5 L 15,14" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                <Ellipse Canvas.Left="8" Canvas.Top="13.5" Width="3" Height="2.6" Fill="White" />
+                                                <Ellipse Canvas.Left="13" Canvas.Top="12.5" Width="3" Height="2.6" Fill="White" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="BiliLyrics" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <Border CornerRadius="{StaticResource RadiusBadge}" Background="{DynamicResource AccentSoftBrush}" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="AboutVersionText" Text="v0.3.0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="让哔哩哔哩在后台播放，让歌词在桌面前台显示。" Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <Button x:Name="CheckUpdateButton" Grid.Column="2" Style="{StaticResource SoftButton}" Content="检查更新" VerticalAlignment="Center" Click="OnCheckUpdateClick" />
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource BiliCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="数据存放位置" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="DataDirText" Style="{StaticResource CaptionText}" Margin="0,4,0,12" />
+                                    <WrapPanel>
+                                        <Button Style="{StaticResource SoftButton}" Content="打开数据文件夹" Margin="0,0,8,0" Click="OnOpenDataDirClick" />
+                                        <Button Style="{StaticResource SoftButton}" Content="GitHub 仓库" Click="OnOpenGitHubClick" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource BiliCard}">
+                                <StackPanel>
+                                    <TextBlock Text="隐私与开源说明" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,6,0,0"
+                                               Text="所有配置、歌词缓存与日志均保存在程序目录的 data 文件夹，不向 C 盘系统目录写入数据。软件零遥测、不上传观看记录与账号信息，采用 MIT 协议开源。" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Floating Save Toast -->
+                    <Border x:Name="SavedToast"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,20,16"
+                            Padding="12,7"
+                            CornerRadius="{StaticResource RadiusControl}"
+                            Background="{DynamicResource SurfaceCardBrush}"
+                            BorderBrush="{DynamicResource SurfaceBorderBrush}"
+                            BorderThickness="1"
+                            Opacity="0"
+                            IsHitTestVisible="False">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="CheckmarkCircle24" Foreground="{StaticResource SemanticSuccessBrush}" FontSize="15" Margin="0,0,6,0" />
+                            <TextBlock x:Name="SavedToastText" Text="已自动保存" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
-
         </Grid>
-
-        <Grid x:Name="SettingsPanel" Margin="24,20,24,18" Visibility="Collapsed">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <Grid Grid.Row="0" Margin="0,0,0,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Button Style="{StaticResource BackButton}"
-                        VerticalAlignment="Center"
-                        Click="OnBackClick" />
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Margin="10,0,0,0">
-                    <TextBlock Text="设置"
-                               FontSize="18"
-                               FontWeight="Bold"
-                               VerticalAlignment="Center" />
-                    <TextBlock Text="（所有改动都会自动保存）"
-                               FontSize="18"
-                               FontWeight="Bold"
-                               VerticalAlignment="Center"
-                               Margin="0" />
-                </StackPanel>
-            </Grid>
-
-            <StackPanel x:Name="PreviewSection" Grid.Row="1">
-                <Grid Margin="0,0,0,8">
-                    <TextBlock Text="歌词预览"
-                               Style="{StaticResource SectionTitle}"
-                               Margin="2,2,0,0"
-                               VerticalAlignment="Center" />
-                    <Border Background="#F1F5F9"
-                            BorderBrush="#E2E8F0"
-                            BorderThickness="1"
-                            CornerRadius="9"
-                            Padding="2"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="PreviewLight"
-                                         GroupName="PreviewBackdrop"
-                                         Style="{StaticResource PreviewBackdropRadio}"
-                                         ToolTip="白底预览"
-                                         Checked="OnPreviewBackdropChanged">
-                                <Path Width="16"
-                                      Height="16"
-                                      Data="M 8 4.8 A 3.2 3.2 0 1 1 7.99 4.8 Z M 8 1.8 V 3.2 M 8 12.8 V 14.2 M 1.8 8 H 3.2 M 12.8 8 H 14.2 M 3.6 3.6 L 4.6 4.6 M 11.4 11.4 L 12.4 12.4 M 12.4 3.6 L 11.4 4.6 M 4.6 11.4 L 3.6 12.4"
-                                      Stretch="None"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
-                                      StrokeThickness="1.4"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round" />
-                            </RadioButton>
-                            <RadioButton x:Name="PreviewDark"
-                                         GroupName="PreviewBackdrop"
-                                         Style="{StaticResource PreviewBackdropRadio}"
-                                         ToolTip="黑底预览"
-                                         Checked="OnPreviewBackdropChanged">
-                                <Path Width="16"
-                                      Height="16"
-                                      Data="M 14 8.53 A 6 6 0 1 1 7.47 2 A 4.67 4.67 0 0 0 14 8.53 Z"
-                                      Stretch="None"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
-                                      StrokeThickness="1.4"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round" />
-                            </RadioButton>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-                <Border x:Name="PreviewStage"
-                        Background="White"
-                        CornerRadius="12"
-                        BorderBrush="#E7EBF1"
-                        BorderThickness="1"
-                        ClipToBounds="True"
-                        Margin="0,0,0,14">
-                    <Border x:Name="PreviewPanel"
-                            Margin="4"
-                            CornerRadius="16"
-                            Padding="8"
-                            HorizontalAlignment="Center"
-                            ClipToBounds="True">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock x:Name="PreviewCurrentBase"
-                                           Text="时间再按下许多次快门"
-                                           TextAlignment="Center"
-                                           TextWrapping="Wrap">
-                                    <TextBlock.Effect>
-                                        <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="0" Opacity="0.55" />
-                                    </TextBlock.Effect>
-                                </TextBlock>
-                                <TextBlock x:Name="PreviewCurrentHighlight"
-                                           Text="时间再按下许多次快门"
-                                           TextAlignment="Center"
-                                           TextWrapping="Wrap"
-                                           IsHitTestVisible="False"
-                                           Visibility="Collapsed" />
-                            </Grid>
-                            <TextBlock x:Name="PreviewNextText"
-                                       Grid.Row="1"
-                                       Text="沉默里听见转动的秒针"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"
-                                       Opacity="0.52"
-                                       Margin="0,8,0,0">
-                                <TextBlock.Effect>
-                                    <DropShadowEffect Color="#000000" BlurRadius="5" ShadowDepth="0" Opacity="0.4" />
-                                </TextBlock.Effect>
-                            </TextBlock>
-                        </Grid>
-                    </Border>
-                </Border>
-            </StackPanel>
-
-            <Grid Grid.Row="2">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                    <TextBlock Text="歌词显示" Style="{StaticResource SectionTitle}" />
-                    <Border Style="{StaticResource SettingCard}">
-                        <StackPanel>
-                            <UniformGrid Columns="3" Margin="-2,0">
-                                <RadioButton x:Name="ModeSingle"
-                                             GroupName="DisplayMode"
-                                             Content="单行"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnModeChanged" />
-                                <RadioButton x:Name="ModeDouble"
-                                             GroupName="DisplayMode"
-                                             Content="双行"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnModeChanged" />
-                                <RadioButton x:Name="ModeKaraoke"
-                                             GroupName="DisplayMode"
-                                             Content="卡拉 OK"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnModeChanged" />
-                            </UniformGrid>
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock Text="歌词框" Style="{StaticResource SectionTitle}" />
-                    <Border Style="{StaticResource SettingCard}">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="宽度"
-                                           Style="{StaticResource SettingLabel}"
-                                           VerticalAlignment="Center"
-                                           Margin="0" />
-                                <Slider x:Name="BoxWidthSlider"
-                                        Grid.Column="1"
-                                        Minimum="320"
-                                        Maximum="1400"
-                                        TickFrequency="10"
-                                        IsSnapToTickEnabled="True"
-                                        Margin="14,0"
-                                        VerticalAlignment="Center"
-                                        ValueChanged="OnBoxWidthChanged" />
-                                <TextBlock x:Name="BoxWidthValue"
-                                           Grid.Column="2"
-                                           Width="36"
-                                           TextAlignment="Right"
-                                           FontSize="12.5"
-                                           Foreground="#475569"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="高度"
-                                           Style="{StaticResource SettingLabel}"
-                                           VerticalAlignment="Center"
-                                           Margin="0" />
-                                <Slider x:Name="BoxHeightSlider"
-                                        Grid.Column="1"
-                                        Minimum="60"
-                                        Maximum="800"
-                                        TickFrequency="10"
-                                        IsSnapToTickEnabled="True"
-                                        Margin="14,0"
-                                        VerticalAlignment="Center"
-                                        ValueChanged="OnBoxHeightChanged" />
-                                <TextBlock x:Name="BoxHeightValue"
-                                           Grid.Column="2"
-                                           Width="36"
-                                           TextAlignment="Right"
-                                           FontSize="12.5"
-                                           Foreground="#475569"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                            <CheckBox x:Name="AutoHeightCheck"
-                                      Content="高度随歌词自适应"
-                                      FontSize="13"
-                                      Foreground="#334155"
-                                      Margin="0,10,0,0"
-                                      Checked="OnAutoHeightChanged"
-                                      Unchecked="OnAutoHeightChanged" />
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="背景不透明度"
-                                           Style="{StaticResource SettingLabel}"
-                                           Margin="0"
-                                           VerticalAlignment="Center" />
-                                <Slider x:Name="BackgroundOpacitySlider"
-                                        Grid.Column="1"
-                                        Minimum="0"
-                                        Maximum="100"
-                                        TickFrequency="5"
-                                        IsSnapToTickEnabled="True"
-                                        Margin="14,0"
-                                        VerticalAlignment="Center"
-                                        ValueChanged="OnBackgroundOpacityChanged" />
-                                <TextBlock x:Name="BackgroundOpacityValue"
-                                           Grid.Column="2"
-                                           Width="40"
-                                           TextAlignment="Right"
-                                           FontSize="12.5"
-                                           Foreground="#475569"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock Text="悬浮窗主题" Style="{StaticResource SectionTitle}" />
-                    <Border Style="{StaticResource SettingCard}">
-                        <UniformGrid Columns="2" Margin="-3">
-                            <RadioButton x:Name="ThemeGraphite"
-                                         GroupName="Theme"
-                                         Tag="graphite"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#222222" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="石墨黑" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeWine"
-                                         GroupName="Theme"
-                                         Tag="wine"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#3B1219" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="酒红色" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeCaramel"
-                                         GroupName="Theme"
-                                         Tag="caramel"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#28211D" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="焦糖棕" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeAmber"
-                                         GroupName="Theme"
-                                         Tag="amber"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#302008" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="琥珀棕" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeOlive"
-                                         GroupName="Theme"
-                                         Tag="olive"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#1F2917" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="橄榄绿" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeForest"
-                                         GroupName="Theme"
-                                         Tag="forest"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#132D21" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="森林绿" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeTeal"
-                                         GroupName="Theme"
-                                         Tag="teal"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#0D2D2A" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="深海青" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeNavy"
-                                         GroupName="Theme"
-                                         Tag="navy"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#0D2847" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="海军蓝" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemeRoyal"
-                                         GroupName="Theme"
-                                         Tag="royal"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#291F43" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="皇家紫" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="ThemePlum"
-                                         GroupName="Theme"
-                                         Tag="plum"
-                                         Style="{StaticResource ThemeRadio}"
-                                         Checked="OnThemeChanged">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="26" Height="26" CornerRadius="7" Background="#351A35" BorderBrush="#26FFFFFF" BorderThickness="1" />
-                                    <TextBlock Text="梅子紫" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </RadioButton>
-                        </UniformGrid>
-                    </Border>
-                </StackPanel>
-
-                <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                    <TextBlock Text="文字样式" Style="{StaticResource SectionTitle}" />
-                    <Border Style="{StaticResource SettingCard}">
-                        <StackPanel>
-                            <TextBlock Text="字体" Style="{StaticResource SettingLabel}" />
-                            <ComboBox x:Name="FontCombo"
-                                      Style="{StaticResource FontComboBox}"
-                                      SelectionChanged="OnFontChanged" />
-
-                            <TextBlock Text="字号与粗细"
-                                       Style="{StaticResource SettingLabel}"
-                                       Margin="0,12,0,7" />
-                            <UniformGrid Columns="4" Margin="-2,0">
-                                <RadioButton x:Name="StyleSmall"
-                                             GroupName="StylePreset"
-                                             Tag="small"
-                                             Content="小"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnStylePresetChanged" />
-                                <RadioButton x:Name="StyleStandard"
-                                             GroupName="StylePreset"
-                                             Tag="standard"
-                                             Content="标准"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnStylePresetChanged" />
-                                <RadioButton x:Name="StyleLarge"
-                                             GroupName="StylePreset"
-                                             Tag="large"
-                                             Content="大"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnStylePresetChanged" />
-                                <RadioButton x:Name="StyleXLarge"
-                                             GroupName="StylePreset"
-                                             Tag="xlarge"
-                                             Content="特大"
-                                             Style="{StaticResource ModeRadio}"
-                                             Checked="OnStylePresetChanged" />
-                            </UniformGrid>
-
-                            <TextBlock Text="普通歌词颜色" Style="{StaticResource SettingLabel}" Margin="0,14,0,7" />
-                            <WrapPanel x:Name="TextColorPanel" />
-
-                            <TextBlock Text="卡拉 OK 高亮颜色" Style="{StaticResource SettingLabel}" Margin="0,6,0,7" />
-                            <WrapPanel x:Name="HighlightColorPanel" />
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock Text="歌词时间偏移" Style="{StaticResource SectionTitle}" />
-                    <Border Style="{StaticResource SettingCard}" Padding="16,11">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="调整歌词出现的时间"
-                                           FontSize="12.5"
-                                           Foreground="#475569"
-                                           VerticalAlignment="Center" />
-                                <TextBlock x:Name="OffsetValue"
-                                           Grid.Column="1"
-                                           FontSize="12.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="#111827"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Slider x:Name="OffsetSlider"
-                                        Minimum="-3000"
-                                        Maximum="3000"
-                                        TickFrequency="10"
-                                        IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        ValueChanged="OnOffsetChanged" />
-                                <Button Grid.Column="1"
-                                        Style="{StaticResource GhostButton}"
-                                        Content="重置"
-                                        Padding="12,5"
-                                        Margin="12,0,0,0"
-                                        Click="OnOffsetReset" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock Text="常规" Style="{StaticResource SectionTitle}" />
-                    <Border Style="{StaticResource SettingCard}">
-                        <StackPanel>
-                            <CheckBox x:Name="AutoStartCheck"
-                                      Content="开机时自动运行 BiliLyrics"
-                                      FontSize="13"
-                                      Foreground="#334155"
-                                      Checked="OnAutoStartChanged"
-                                      Unchecked="OnAutoStartChanged" />
-                            <TextBlock Style="{StaticResource HintText}"
-                                       Margin="0,7,0,0"
-                                       Text="开机时自动进入系统托盘" />
-                        </StackPanel>
-                    </Border>
-
-                </StackPanel>
-            </Grid>
-        </Grid>
-        </Grid>
-    </ScrollViewer>
-</Window>
+    </Grid>
+</ui:FluentWindow>

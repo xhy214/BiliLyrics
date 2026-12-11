@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Windows;
 using BiliLyrics.Models;
+using BiliLyrics.Presentation;
 using BiliLyrics.Services;
 
 namespace BiliLyrics;
@@ -19,6 +20,7 @@ public partial class App : System.Windows.Application
     private BilibiliClientService? _client;
     private LyricsController? _lyrics;
     private OverlayWindow? _overlay;
+    private UpdateService? _updater;
     private TrayService? _tray;
     private MainWindow? _window;
     private bool _isExiting;
@@ -40,6 +42,8 @@ public partial class App : System.Windows.Application
 
         AppPaths.MigrateLegacyData();
         _config = new ConfigService();
+        ThemeManager.Initialize(_config.Config.AppThemeMode);
+
         _startup = new StartupService();
         SyncAutoStart();
 
@@ -49,18 +53,22 @@ public partial class App : System.Windows.Application
 
         _lyrics = new LyricsController(_client, _config);
         _overlay = new OverlayWindow(_config, _lyrics);
+        _updater = new UpdateService();
 
-        _tray = new TrayService(_client.Current);
+        _tray = new TrayService(_client.Current, _config.Config.DisplayMode);
         _tray.ShowRequested += ShowMainWindow;
         _tray.ActionRequested += OnTrayAction;
         _tray.ExitRequested += ExitApp;
+        _tray.ToggleHideRequested += OnTrayToggleHide;
+        _tray.AdjustRequested += OnTrayAdjust;
+        _tray.DisplayModeRequested += OnTrayDisplayMode;
+        _tray.OffsetNudgeRequested += OnTrayOffsetNudge;
 
-        _window = new MainWindow(_config, _startup, _client, _lyrics, _overlay);
+        _window = new MainWindow(_config, _startup, _client, _lyrics, _overlay, _updater);
         _window.HiddenToTray += OnWindowHidden;
-        _window.IsVisibleChanged += OnMainWindowIsVisibleChanged;
-        _window.StateChanged += OnMainWindowStateChanged;
 
         _client.StateChanged += OnClientStateChanged;
+        _lyrics.NowPlayingChanged += OnNowPlayingChanged;
 
         ListenForShowRequests();
 
@@ -70,10 +78,34 @@ public partial class App : System.Windows.Application
             ShowMainWindow();
         }
 
-        UpdateOverlaySuppression();
-
         _client.StartMonitoring();
         _lyrics.Start();
+
+        if (_config.Config.AutoCheckUpdates)
+        {
+            _ = CheckUpdatesInBackgroundAsync();
+        }
+    }
+
+    private async Task CheckUpdatesInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(25)).ConfigureAwait(false);
+            if (_isExiting || _updater == null || _window == null)
+            {
+                return;
+            }
+
+            var info = await _updater.CheckForUpdateAsync().ConfigureAwait(false);
+            if (info != null && !_isExiting)
+            {
+                _window.ShowUpdateAvailable(info);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private void SyncAutoStart()
@@ -155,25 +187,46 @@ public partial class App : System.Windows.Application
         }));
     }
 
+    private void OnTrayToggleHide()
+    {
+        if (_lyrics == null || _config == null) return;
+        _lyrics.ManualHidden = !_lyrics.ManualHidden;
+        _tray?.UpdateState(_lyrics.GetNowPlaying(), _lyrics.ManualHidden, _config.Config.DisplayMode);
+        _window?.NotifyExternalSettingsChanged();
+    }
+
+    private void OnTrayAdjust()
+    {
+        _window?.ToggleAdjustmentFromExternal();
+    }
+
+    private void OnTrayDisplayMode(string mode)
+    {
+        if (_config == null || _overlay == null || _lyrics == null) return;
+        _config.Config.DisplayMode = mode;
+        _config.Save();
+        _overlay.ApplySettings();
+        _tray?.UpdateState(_lyrics.GetNowPlaying(), _lyrics.ManualHidden, mode);
+        _window?.NotifyExternalSettingsChanged();
+    }
+
+    private void OnTrayOffsetNudge(int deltaMs)
+    {
+        if (_lyrics == null) return;
+        var next = _lyrics.NudgeOffsetMs(deltaMs);
+        _tray?.ShowBalloon("时间偏移已调整", UiText.FormatOffset(next));
+        _window?.NotifyExternalSettingsChanged();
+    }
+
     private void OnClientStateChanged(ClientSnapshot snapshot)
     {
         _tray?.Update(snapshot);
     }
 
-    private void OnMainWindowIsVisibleChanged(object? sender, DependencyPropertyChangedEventArgs e)
+    private void OnNowPlayingChanged(NowPlayingInfo info)
     {
-        UpdateOverlaySuppression();
-    }
-
-    private void OnMainWindowStateChanged(object? sender, EventArgs e)
-    {
-        UpdateOverlaySuppression();
-    }
-
-    private void UpdateOverlaySuppression()
-    {
-        if (_lyrics == null || _window == null) return;
-        _lyrics.MainWindowVisible = _window.IsVisible && _window.WindowState != WindowState.Minimized;
+        if (_lyrics == null || _config == null) return;
+        _tray?.UpdateState(info, _lyrics.ManualHidden, _config.Config.DisplayMode);
     }
 
     private void OnWindowHidden(object? sender, EventArgs e)
@@ -181,7 +234,7 @@ public partial class App : System.Windows.Application
         if (_config == null || _tray == null) return;
         if (_config.Config.TrayHintShown) return;
 
-        _tray.ShowBalloon("BiliLyrics 仍在运行", "左键单击托盘图标可以重新打开窗口。");
+        _tray.ShowBalloon("BiliLyrics 仍在运行", "左键单击托盘图标可打开窗口，右键可快速控制歌词。");
         _config.Config.TrayHintShown = true;
         _config.Save();
     }
@@ -196,6 +249,8 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        ThemeManager.Shutdown();
+        _updater?.Dispose();
         _lyrics?.Dispose();
         _overlay?.Shutdown();
         _client?.Dispose();

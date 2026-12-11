@@ -19,6 +19,7 @@ public sealed class CdpSession : IDisposable
     private CdpSession(int port)
     {
         Port = port;
+        _socket.Options.Proxy = null;
     }
 
     public int Port { get; }

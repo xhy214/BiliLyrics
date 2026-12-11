@@ -9,14 +9,25 @@ public sealed class TrayService : IDisposable
 {
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly TrayMenu _menu;
+    private ClientSnapshot _lastSnapshot;
+    private NowPlayingInfo? _lastNowPlaying;
+    private bool _manualHidden;
+    private string _displayMode = "double";
     private bool _disposed;
 
-    public TrayService(ClientSnapshot initial)
+    public TrayService(ClientSnapshot initial, string displayMode)
     {
+        _lastSnapshot = initial;
+        _displayMode = displayMode;
+
         _menu = new TrayMenu();
         _menu.ShowRequested += () => ShowRequested?.Invoke();
         _menu.ActionRequested += () => ActionRequested?.Invoke();
         _menu.ExitRequested += () => ExitRequested?.Invoke();
+        _menu.ToggleHideRequested += () => ToggleHideRequested?.Invoke();
+        _menu.AdjustRequested += () => AdjustRequested?.Invoke();
+        _menu.DisplayModeRequested += mode => DisplayModeRequested?.Invoke(mode);
+        _menu.OffsetNudgeRequested += delta => OffsetNudgeRequested?.Invoke(delta);
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -45,11 +56,12 @@ public sealed class TrayService : IDisposable
             }
             else if (e.Button == Forms.MouseButtons.Right)
             {
+                RefreshMenu();
                 _menu.ShowAtCursor();
             }
         };
 
-        Apply(initial);
+        Apply();
     }
 
     public event Action? ShowRequested;
@@ -58,22 +70,26 @@ public sealed class TrayService : IDisposable
 
     public event Action? ExitRequested;
 
+    public event Action? ToggleHideRequested;
+
+    public event Action? AdjustRequested;
+
+    public event Action<string>? DisplayModeRequested;
+
+    public event Action<int>? OffsetNudgeRequested;
+
     public void Update(ClientSnapshot snapshot)
     {
-        var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        if (dispatcher == null || dispatcher.HasShutdownStarted)
-        {
-            return;
-        }
+        _lastSnapshot = snapshot;
+        DispatchApply();
+    }
 
-        if (dispatcher.CheckAccess())
-        {
-            Apply(snapshot);
-        }
-        else
-        {
-            dispatcher.BeginInvoke(new Action(() => Apply(snapshot)));
-        }
+    public void UpdateState(NowPlayingInfo nowPlaying, bool manualHidden, string displayMode)
+    {
+        _lastNowPlaying = nowPlaying;
+        _manualHidden = manualHidden;
+        _displayMode = displayMode;
+        DispatchApply();
     }
 
     public void ShowBalloon(string title, string text)
@@ -116,14 +132,46 @@ public sealed class TrayService : IDisposable
         _notifyIcon.Dispose();
     }
 
-    private void Apply(ClientSnapshot snapshot)
+    private void DispatchApply()
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        if (dispatcher.CheckAccess())
+        {
+            Apply();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(new Action(Apply));
+        }
+    }
+
+    private void RefreshMenu()
+    {
+        Apply();
+    }
+
+    private void Apply()
     {
         if (_disposed) return;
 
-        var view = UiText.Describe(snapshot);
-        _menu.Apply(view, snapshot.State != ClientState.Connected);
+        var view = UiText.Describe(_lastSnapshot);
+        _menu.Apply(
+            view,
+            _lastSnapshot.State != ClientState.Connected,
+            _lastNowPlaying,
+            _manualHidden,
+            _displayMode);
 
-        var text = $"BiliLyrics · {view.Title}";
+        var text = _lastSnapshot.State == ClientState.Connected
+            && _lastNowPlaying is { HasVideo: true }
+            && !string.IsNullOrWhiteSpace(_lastNowPlaying.SongTitle)
+            ? $"BiliLyrics · {_lastNowPlaying.SongTitle}"
+            : $"BiliLyrics · {view.Title}";
         if (text.Length > 63)
         {
             text = text[..63];

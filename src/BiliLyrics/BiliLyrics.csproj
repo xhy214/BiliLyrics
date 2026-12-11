@@ -13,12 +13,16 @@
     <AssemblyTitle>BiliLyrics</AssemblyTitle>
     <Product>BiliLyrics</Product>
     <Description>哔哩哔哩桌面歌词</Description>
-    <Version>0.2.0</Version>
-    <AssemblyVersion>0.2.0.0</AssemblyVersion>
-    <FileVersion>0.2.0.0</FileVersion>
+    <Version>0.3.0</Version>
+    <AssemblyVersion>0.3.0.0</AssemblyVersion>
+    <FileVersion>0.3.0.0</FileVersion>
     <!-- WPF 通过 app.manifest 声明 PerMonitorV2，无需 WinForms 的 HighDpiMode API -->
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.0.2" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\BiliLyrics.ico" />
